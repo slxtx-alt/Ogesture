@@ -14,9 +14,13 @@ import android.view.accessibility.AccessibilityEvent
 import android.view.inputmethod.InputMethodManager
 import android.widget.Toast
 import androidx.annotation.StringRes
+import com.ogesture.MainActivity
 import com.ogesture.R
 import com.ogesture.data.GestureAction
 import com.ogesture.data.SettingsRepository
+import com.ogesture.gesture.AppSwitchHistory
+import com.ogesture.tasks.SystemTasks
+import com.ogesture.tasks.switchAnimation
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -41,11 +45,10 @@ class EdgeGestureAccessibilityService : AccessibilityService(), GestureDispatche
     // secure screens and does not tie to a foreground service. The only requirement this
     // service can observe besides its own binding is unrestricted battery (the system and
     // OEM battery managers can still kill the process if it is restricted), so the watchdog
-    // re-checks that in both directions and refreshes the IME list.
+    // re-checks that in both directions.
     private val watchdog = object : Runnable {
         override fun run() {
             syncMasterEnabled()
-            refreshImePackages()
             handler.postDelayed(this, WATCHDOG_INTERVAL_MS)
         }
     }
@@ -55,6 +58,55 @@ class EdgeGestureAccessibilityService : AccessibilityService(), GestureDispatche
     // end pass-through while the user is still inside an excluded app. So IME packages are
     // ignored for foreground tracking. Manifest <queries> grants visibility of IMEs only.
     @Volatile private var imePackages: Set<String> = emptySet()
+
+    // Recently used apps, for changing apps from the bottom edge. Package names only, never
+    // stored: the history is gone when the service stops.
+    private val history = AppSwitchHistory()
+    private var homePackages: Set<String> = emptySet()
+
+    private fun refreshHomePackages() {
+        val home = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME)
+        homePackages = packageManager.queryIntentActivities(home, 0)
+            // Settings declares a negative-priority stand-in home for use during boot.
+            .filter { it.priority >= 0 }
+            .mapTo(mutableSetOf()) { it.activityInfo.packageName }
+    }
+
+    // Whether each package seen so far has a launcher entry. Looking that up is a call into
+    // the system, and the foreground app changes far too often to repeat it every time.
+    private val launchable = HashMap<String, Boolean>()
+
+    private fun recordForeground(pkg: String) {
+        when {
+            // Includes a system launcher that only provides the Recents screen.
+            pkg in homePackages -> history.onHome()
+            // System dialogs and panels have no launcher entry and aren't apps to return to.
+            launchable[pkg] == true ->
+                history.onAppOpened(pkg)
+        }
+    }
+
+    private val systemTasks by lazy { SystemTasks(this, scope) }
+
+    override fun switchApp(older: Boolean) {
+        scope.launch {
+            if (!systemTasks.switch(older)) switchFromHistory(older)
+        }
+    }
+
+    /** Without Shizuku there is no list to ask for, only what this service has seen. */
+    private fun switchFromHistory(older: Boolean) {
+        val pkg = history.step(older) ?: return
+        // The same intent a launcher sends, so a running app comes back as it was left.
+        val intent = packageManager.getLaunchIntentForPackage(pkg)
+            ?.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED)
+        try {
+            startActivity(requireNotNull(intent), switchAnimation(this, older))
+        } catch (t: Exception) {
+            Log.w(TAG, "Could not switch app", t)
+            history.remove(pkg)
+        }
+    }
 
     private fun refreshImePackages() {
         val imm = getSystemService(Context.INPUT_METHOD_SERVICE) as? InputMethodManager ?: return
@@ -69,6 +121,7 @@ class EdgeGestureAccessibilityService : AccessibilityService(), GestureDispatche
         super.onServiceConnected()
         instance = this
         refreshImePackages()
+        refreshHomePackages()
         controller = EdgeOverlayController(
             context = this,
             windowManager = getSystemService(WINDOW_SERVICE) as android.view.WindowManager,
@@ -102,6 +155,7 @@ class EdgeGestureAccessibilityService : AccessibilityService(), GestureDispatche
         handler.removeCallbacks(watchdog)
         controller?.stop()
         controller = null
+        systemTasks.stop()
         scope.cancel()
         super.onDestroy()
     }
@@ -137,7 +191,19 @@ class EdgeGestureAccessibilityService : AccessibilityService(), GestureDispatche
         // per-app pass-through: zones go untouchable while an excluded app is in front.
         if (event?.eventType != AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) return
         val pkg = event.packageName?.toString() ?: return
-        if (pkg == packageName || pkg in imePackages) return
+        if (pkg == packageName) {
+            // Our overlays report this package too; only the app's own screen is an app.
+            if (event.className == MainActivity::class.java.name) history.onAppOpened(pkg)
+            return
+        }
+        if (pkg !in launchable) {
+            // First sighting: it may be a newly installed keyboard or home screen.
+            refreshImePackages()
+            refreshHomePackages()
+            launchable[pkg] = packageManager.getLaunchIntentForPackage(pkg) != null
+        }
+        if (pkg in imePackages) return
+        recordForeground(pkg)
         foregroundPackage.value = pkg
     }
 
@@ -168,7 +234,7 @@ class EdgeGestureAccessibilityService : AccessibilityService(), GestureDispatche
 
     companion object {
         private const val TAG = "EdgeGestureA11y"
-        private const val WATCHDOG_INTERVAL_MS = 10_000L
+        private const val WATCHDOG_INTERVAL_MS = 60_000L
 
         @Volatile
         var instance: EdgeGestureAccessibilityService? = null

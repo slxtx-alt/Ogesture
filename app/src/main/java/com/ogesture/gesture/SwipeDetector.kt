@@ -26,6 +26,12 @@ class SwipeDetector(
     private val holdMs: Long = 100L,
     private val maxDurationMs: Long = 1000L,
     holdStillnessDp: Float = 12f,
+    /**
+     * Fired on lift after a swipe along the edge instead of away from it; the argument is
+     * true for a swipe to the right. Null (the default): such touches count as unused.
+     */
+    private val onSideSwipe: ((toRight: Boolean) -> Unit)? = null,
+    sideDistanceDp: Float = 48f,
     private val feedback: Feedback? = null,
     /**
      * Called when a touch the zone consumed ends without firing any action (a tap, a
@@ -53,12 +59,17 @@ class SwipeDetector(
         /** An armed swipe was dragged back to where it began: lifting now fires nothing. */
         fun onDisarmed()
         fun onEnd(fired: Boolean)
+        /** The finger rested long enough: the long action has just fired. */
+        fun onHold() {}
+        /** Lifting now fires a side swipe: 1 for right, -1 for left, 0 if dragged back. */
+        fun onSideArmed(direction: Int) {}
     }
 
     private val density = context.resources.displayMetrics.density
     val minDistancePx = minDistanceDp * density
     private val cancelDistancePx = cancelDistanceDp?.let { it * density }
     private val holdStillnessPx = holdStillnessDp * density
+    private val sideDistancePx = sideDistanceDp * density
 
     init {
         require(cancelDistancePx == null || cancelDistancePx < minDistancePx) {
@@ -77,6 +88,11 @@ class SwipeDetector(
     // Stays set once the touch has armed, even if it is disarmed again afterwards.
     private var everArmed = false
     private var longFired = false
+
+    // Once a touch turns into a side swipe it stays one; the direction goes back to 0 while
+    // the finger is dragged back towards where it began.
+    private var sideways = false
+    private var sideDirection = 0
     private var anchorView: View? = null
     private val samples = ArrayList<TouchSample>(64)
     private var replayable = false
@@ -87,6 +103,7 @@ class SwipeDetector(
     private val longRunnable = Runnable {
         if (!tracking || !thresholdCrossed || longFired) return@Runnable
         longFired = true
+        feedback?.onHold()
         onLongSwipe?.invoke()
     }
 
@@ -110,6 +127,7 @@ class SwipeDetector(
                 if (!tracking) return true
                 val distance = swipeDistance(event)
                 feedback?.onProgress(distance, event.rawX, event.rawY)
+                if (trackSideways(event)) return true
                 if (!thresholdCrossed) {
                     // The time limit and the angle check tell a swipe from a slow drag or a
                     // scroll along the edge. A touch that already armed once is settled as a
@@ -175,6 +193,15 @@ class SwipeDetector(
             }
             MotionEvent.ACTION_UP -> {
                 addSample(event)
+                if (tracking && trackSideways(event)) {
+                    val fired = sideDirection
+                    tracking = false
+                    feedback?.onEnd(fired != 0)
+                    if (fired != 0) onSideSwipe?.invoke(fired > 0)
+                    dropSamples()
+                    onStreamEnd?.invoke()
+                    return true
+                }
                 // A quick drag back can lift inside the cancel range before any MOVE was
                 // sampled there, so the lift position gets the same check.
                 val liftedInCancelRange =
@@ -213,6 +240,35 @@ class SwipeDetector(
         SwipeDirection.LEFT -> startX - event.rawX
     }
 
+    /**
+     * Follows a swipe along the edge. Returns true once the touch is one, which rules out
+     * every other gesture. A swipe that rose first and then turned sideways also counts, as
+     * thumbs move in arcs — unless the long action already fired.
+     */
+    private fun trackSideways(event: MotionEvent): Boolean {
+        if (onSideSwipe == null || longFired) return false
+        val dx = event.rawX - startX
+        val dy = event.rawY - startY
+        if (!sideways) {
+            if (event.eventTime - startTime > maxDurationMs) return false
+            if (abs(dx) < sideDistancePx || abs(dx) <= 2 * abs(dy)) return false
+            sideways = true
+            thresholdCrossed = false
+            cancelPending()
+            dropSamples()
+        }
+        val direction = when {
+            abs(dx) < sideDistancePx * SIDE_CANCEL_FRACTION -> 0
+            dx > 0 -> 1
+            else -> -1
+        }
+        if (direction != sideDirection) {
+            sideDirection = direction
+            feedback?.onSideArmed(direction)
+        }
+        return true
+    }
+
     private fun cancelPending() {
         anchorView?.removeCallbacks(longRunnable)
     }
@@ -233,10 +289,13 @@ class SwipeDetector(
         thresholdCrossed = false
         everArmed = false
         longFired = false
+        sideways = false
+        sideDirection = 0
         dropSamples()
     }
 
     private companion object {
         const val MAX_SAMPLES = 400
+        const val SIDE_CANCEL_FRACTION = 0.6f
     }
 }

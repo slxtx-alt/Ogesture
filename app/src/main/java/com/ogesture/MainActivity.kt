@@ -68,6 +68,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -90,12 +91,15 @@ import androidx.compose.ui.unit.sp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.viewmodel.compose.viewModel
+import com.ogesture.data.SettingsRepository
 import com.ogesture.service.EdgeGestureAccessibilityService
 import com.ogesture.service.GestureRequirements
 import com.ogesture.ui.AccessibilityConsentDialog
 import com.ogesture.ui.AccessibilityStatus
 import com.ogesture.ui.CompatEntryCard
 import com.ogesture.ui.CompatibilityScreen
+import com.ogesture.ui.CustomizeEntryCard
+import com.ogesture.ui.CustomizeScreen
 import com.ogesture.ui.MainViewModel
 import com.ogesture.ui.PRIVACY_POLICY_URL
 import com.ogesture.ui.SetupCard
@@ -112,20 +116,41 @@ class MainActivity : ComponentActivity() {
         setContent {
             OgestureTheme {
                 var showCompat by rememberSaveable { mutableStateOf(false) }
-                if (showCompat) {
+                var showCustomize by rememberSaveable { mutableStateOf(false) }
+                if (showCustomize) {
+                    val close = {
+                        showCustomize = false
+                        SettingsRepository.get(this).showZones.value = false
+                    }
+                    BackHandler(onBack = close)
+                    CustomizeScreen(onBack = close)
+                } else if (showCompat) {
                     BackHandler { showCompat = false }
                     CompatibilityScreen(onBack = { showCompat = false })
                 } else {
-                    MainScreen(onOpenCompat = { showCompat = true })
+                    MainScreen(
+                        onOpenCompat = { showCompat = true },
+                        onOpenCustomize = { showCustomize = true },
+                    )
                 }
             }
         }
+    }
+
+    override fun onStop() {
+        super.onStop()
+        // The zone tint is a setup aid; it must not follow the user into other apps.
+        SettingsRepository.get(this).showZones.value = false
     }
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun MainScreen(onOpenCompat: () -> Unit, viewModel: MainViewModel = viewModel()) {
+private fun MainScreen(
+    onOpenCompat: () -> Unit,
+    onOpenCustomize: () -> Unit,
+    viewModel: MainViewModel = viewModel(),
+) {
     val context = LocalContext.current
     val masterEnabled by viewModel.masterEnabled.collectAsState()
 
@@ -293,6 +318,9 @@ private fun MainScreen(onOpenCompat: () -> Unit, viewModel: MainViewModel = view
             SectionHeader(stringResource(R.string.gestures_title))
             GesturesCard()
 
+            SectionHeader(stringResource(R.string.customize_title))
+            CustomizeEntryCard(onClick = onOpenCustomize)
+
             SectionHeader(stringResource(R.string.compat_title))
             CompatEntryCard(onClick = onOpenCompat)
 
@@ -436,6 +464,33 @@ private fun GesturesCard() {
                             shape = RoundedCornerShape(2.dp),
                         ),
                 )
+            }
+            GestureRow(
+                label = stringResource(R.string.gesture_switch_label),
+                description = stringResource(R.string.gesture_switch_desc),
+            ) {
+                val color = MaterialTheme.colorScheme.onSecondaryContainer
+                Canvas(modifier = Modifier.size(width = 18.dp, height = 14.dp)) {
+                    val stroke = 2.dp.toPx()
+                    val inset = stroke / 2
+                    val head = 4.dp.toPx()
+                    val middle = size.height / 2
+                    val arrows = Path().apply {
+                        moveTo(inset, middle)
+                        lineTo(size.width - inset, middle)
+                        moveTo(inset + head, middle - head)
+                        lineTo(inset, middle)
+                        lineTo(inset + head, middle + head)
+                        moveTo(size.width - inset - head, middle - head)
+                        lineTo(size.width - inset, middle)
+                        lineTo(size.width - inset - head, middle + head)
+                    }
+                    drawPath(
+                        path = arrows,
+                        color = color,
+                        style = Stroke(width = stroke, cap = StrokeCap.Round, join = StrokeJoin.Round),
+                    )
+                }
             }
         }
     }

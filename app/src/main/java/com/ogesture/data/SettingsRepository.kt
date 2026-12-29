@@ -5,9 +5,11 @@ import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
+import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.stringSetPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
@@ -72,12 +74,85 @@ class SettingsRepository private constructor(appContext: Context) {
         }
     }
 
+    /** What the user chose on the Customize screen. */
+    val gestureSettings: Flow<GestureSettings> =
+        store.data.map { it.toGestureSettings() }.distinctUntilChanged()
+
+    /** Applied to the stored value, so two quick changes can't overwrite each other. */
+    suspend fun updateGestureSettings(change: (GestureSettings) -> GestureSettings) {
+        store.edit {
+            val new = change(it.toGestureSettings()).clamped()
+            it[KEY_SWITCH_APPS] = new.switchApps
+            it[KEY_HOME_SWIPE_DP] = new.homeSwipeDp
+            it[KEY_HOLD_MS] = new.holdMs
+            it[KEY_HOLD_MOVEMENT_DP] = new.holdMovementDp
+            it[KEY_BOTTOM_HEIGHT_DP] = new.bottomHeightDp
+            it[KEY_BOTTOM_WIDTH_PERCENT] = new.bottomWidthPercent
+            it[KEY_SWITCH_SWIPE_DP] = new.switchSwipeDp
+            it[KEY_BACK_SWIPE_DP] = new.backSwipeDp
+            it[KEY_SIDE_THICKNESS_DP] = new.sideThicknessDp
+            it[KEY_SIDE_LENGTH_PERCENT] = new.sideLengthPercent
+            it[KEY_INDICATOR_SIZE_PERCENT] = new.indicatorSizePercent
+            it[KEY_INDICATOR_OPACITY_PERCENT] = new.indicatorOpacityPercent
+            it[KEY_INDICATOR_COLOR] = new.indicatorColor
+            if (new.customColor != null) {
+                it[KEY_CUSTOM_COLOR] = new.customColor
+            } else {
+                it.remove(KEY_CUSTOM_COLOR)
+            }
+            it[KEY_ANIMATION_SPEED_PERCENT] = new.animationSpeedPercent
+            it[KEY_VIBRATION_PERCENT] = new.vibrationPercent
+        }
+    }
+
+    /** Tints the touch zones while the user adjusts them. Deliberately not stored. */
+    val showZones = MutableStateFlow(false)
+
+    private fun Preferences.toGestureSettings(): GestureSettings {
+        val d = GestureSettings()
+        return GestureSettings(
+            switchApps = this[KEY_SWITCH_APPS] ?: d.switchApps,
+            homeSwipeDp = this[KEY_HOME_SWIPE_DP] ?: d.homeSwipeDp,
+            holdMs = this[KEY_HOLD_MS] ?: d.holdMs,
+            holdMovementDp = this[KEY_HOLD_MOVEMENT_DP] ?: d.holdMovementDp,
+            bottomHeightDp = this[KEY_BOTTOM_HEIGHT_DP] ?: d.bottomHeightDp,
+            bottomWidthPercent = this[KEY_BOTTOM_WIDTH_PERCENT] ?: d.bottomWidthPercent,
+            switchSwipeDp = this[KEY_SWITCH_SWIPE_DP] ?: d.switchSwipeDp,
+            backSwipeDp = this[KEY_BACK_SWIPE_DP] ?: d.backSwipeDp,
+            sideThicknessDp = this[KEY_SIDE_THICKNESS_DP] ?: d.sideThicknessDp,
+            sideLengthPercent = this[KEY_SIDE_LENGTH_PERCENT] ?: d.sideLengthPercent,
+            indicatorSizePercent = this[KEY_INDICATOR_SIZE_PERCENT] ?: d.indicatorSizePercent,
+            indicatorOpacityPercent = this[KEY_INDICATOR_OPACITY_PERCENT] ?: d.indicatorOpacityPercent,
+            indicatorColor = this[KEY_INDICATOR_COLOR] ?: d.indicatorColor,
+            customColor = this[KEY_CUSTOM_COLOR],
+            animationSpeedPercent = this[KEY_ANIMATION_SPEED_PERCENT] ?: d.animationSpeedPercent,
+            vibrationPercent = this[KEY_VIBRATION_PERCENT] ?: d.vibrationPercent,
+        ).clamped()
+    }
+
     companion object {
         private const val DEFAULT_MASTER = true
 
         private val KEY_MASTER = booleanPreferencesKey("master_enabled")
         private val KEY_AUTO_DISABLED = booleanPreferencesKey("auto_disabled")
         private val KEY_EXCLUDED_APPS = stringSetPreferencesKey("excluded_apps")
+
+        private val KEY_SWITCH_APPS = booleanPreferencesKey("switch_apps")
+        private val KEY_HOME_SWIPE_DP = intPreferencesKey("home_swipe_dp")
+        private val KEY_HOLD_MS = intPreferencesKey("hold_ms")
+        private val KEY_HOLD_MOVEMENT_DP = intPreferencesKey("hold_movement_dp")
+        private val KEY_BOTTOM_HEIGHT_DP = intPreferencesKey("bottom_height_dp")
+        private val KEY_BOTTOM_WIDTH_PERCENT = intPreferencesKey("bottom_width_percent")
+        private val KEY_SWITCH_SWIPE_DP = intPreferencesKey("switch_swipe_dp")
+        private val KEY_BACK_SWIPE_DP = intPreferencesKey("back_swipe_dp")
+        private val KEY_SIDE_THICKNESS_DP = intPreferencesKey("side_thickness_dp")
+        private val KEY_SIDE_LENGTH_PERCENT = intPreferencesKey("side_length_percent")
+        private val KEY_INDICATOR_SIZE_PERCENT = intPreferencesKey("indicator_size_percent")
+        private val KEY_INDICATOR_OPACITY_PERCENT = intPreferencesKey("indicator_opacity_percent")
+        private val KEY_INDICATOR_COLOR = intPreferencesKey("indicator_color")
+        private val KEY_CUSTOM_COLOR = intPreferencesKey("custom_color")
+        private val KEY_ANIMATION_SPEED_PERCENT = intPreferencesKey("animation_speed_percent")
+        private val KEY_VIBRATION_PERCENT = intPreferencesKey("vibration_percent")
 
         @Volatile private var INSTANCE: SettingsRepository? = null
 

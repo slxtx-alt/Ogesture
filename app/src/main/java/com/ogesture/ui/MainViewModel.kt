@@ -3,6 +3,7 @@ package com.ogesture.ui
 import android.app.Application
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import com.ogesture.data.GestureSettings
 import com.ogesture.data.SettingsRepository
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -39,6 +40,22 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
      * Returns whether it did, so the caller knows whether to say so.
      */
     suspend fun restoreIfAutoDisabled(): Boolean = repo.restoreIfAutoDisabled()
+
+    val gestureSettings: StateFlow<GestureSettings> = repo.gestureSettings.stateIn(
+        scope = viewModelScope,
+        started = SharingStarted.WhileSubscribed(5_000L),
+        initialValue = GestureSettings(),
+    )
+
+    fun updateGestureSettings(change: (GestureSettings) -> GestureSettings) {
+        viewModelScope.launch { repo.updateGestureSettings(change) }
+    }
+
+    val showZones: StateFlow<Boolean> = repo.showZones
+
+    fun setShowZones(show: Boolean) {
+        repo.showZones.value = show
+    }
 
     val excludedApps: StateFlow<Set<String>> = repo.excludedApps.stateIn(
         scope = viewModelScope,

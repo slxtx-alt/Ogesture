@@ -17,6 +17,11 @@ Some phone brands, like Xiaomi, don’t allow navigation gestures with third-par
 | Swipe inward from the left or right edge | Back |
 | Swipe up from the bottom edge | Home |
 | Swipe up from the bottom edge and hold | Recents |
+| Swipe right or left along the bottom edge | Previous app, or back again |
+
+Changing apps works best with [Shizuku](https://shizuku.rikka.app) (optional): Ogesture then uses the same list as the Recents screen. Without it, only apps opened since Ogesture started are included.
+
+Swipe distances, hold time, touch zones, animation and vibration can be adjusted under **Customize**.
 
 ## How it works
 

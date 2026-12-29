@@ -21,11 +21,23 @@ data class ZoneConfig(
 }
 
 /**
- * The fixed gesture layout: swipe up from the bottom for Home (hold for Recents),
- * swipe in from either side edge for Back.
+ * The gesture layout: swipe up from the bottom for Home (hold for Recents), swipe in from
+ * either side edge for Back. Only the sizes are the user's to change.
  */
-val GESTURE_ZONES = listOf(
-    ZoneConfig(ZoneId.BOTTOM, GestureAction.HOME, longAction = GestureAction.RECENTS, lengthPercent = 80, thicknessDp = 12),
-    ZoneConfig(ZoneId.LEFT_EDGE, GestureAction.BACK, longAction = null, lengthPercent = 80, thicknessDp = 16),
-    ZoneConfig(ZoneId.RIGHT_EDGE, GestureAction.BACK, longAction = null, lengthPercent = 80, thicknessDp = 16),
+fun gestureZones(settings: GestureSettings) = listOf(
+    ZoneConfig(
+        ZoneId.BOTTOM, GestureAction.HOME, longAction = GestureAction.RECENTS,
+        lengthPercent = settings.bottomWidthPercent, thicknessDp = settings.bottomHeightDp,
+    ),
+    ZoneConfig(
+        ZoneId.LEFT_EDGE, GestureAction.BACK, longAction = null,
+        lengthPercent = settings.sideLengthPercent, thicknessDp = settings.sideThicknessDp,
+    ),
+    ZoneConfig(
+        ZoneId.RIGHT_EDGE, GestureAction.BACK, longAction = null,
+        lengthPercent = settings.sideLengthPercent, thicknessDp = settings.sideThicknessDp,
+    ),
 )
+
+/** The layout with default settings. */
+val GESTURE_ZONES = gestureZones(GestureSettings())

@@ -19,14 +19,18 @@ import android.view.Gravity
 import android.view.View
 import android.view.WindowInsets
 import android.view.WindowManager
-import com.ogesture.data.GESTURE_ZONES
+import com.ogesture.data.GestureSettings
 import com.ogesture.data.SettingsRepository
 import com.ogesture.data.ZoneConfig
 import com.ogesture.data.ZoneId
+import com.ogesture.data.gestureZones
 import com.ogesture.gesture.SwipeDetector
 import com.ogesture.gesture.TouchSample
 import com.ogesture.ui.overlay.BackIndicator
+import com.ogesture.ui.overlay.HomeHandle
+import com.ogesture.ui.overlay.IndicatorStyle
 import com.ogesture.ui.overlay.OverlayIndicator
+import com.ogesture.ui.theme.systemAccent
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.launch
@@ -54,6 +58,11 @@ class EdgeOverlayController(
     private val activeViews = mutableMapOf<ZoneId, View>()
     private val indicators = mutableMapOf<ZoneId, OverlayIndicator>()
     private var attached = false
+    private var settings = GestureSettings()
+    private var showZones = false
+
+    /** The colour the attached indicators were created with. */
+    private var indicatorColor = 0
     private val mainHandler = Handler(Looper.getMainLooper())
     private var replaying = false
 
@@ -105,12 +114,16 @@ class EdgeOverlayController(
             .registerDisplayListener(displayListener, mainHandler)
 
         scope.launch {
-            repo.masterEnabled.distinctUntilChanged().collect { enabled ->
+            combine(repo.masterEnabled, repo.gestureSettings, repo.showZones, ::Triple)
+                .distinctUntilChanged()
+                .collect { (enabled, newSettings, tint) ->
+                settings = newSettings
+                showZones = tint
                 if (!enabled) {
                     detachAll()
                     return@collect
                 }
-                rebuild(GESTURE_ZONES)
+                rebuild(gestureZones(newSettings))
             }
         }
 
@@ -141,8 +154,17 @@ class EdgeOverlayController(
      * display geometry (rotation, density, multi-window, folding).
      */
     fun onConfigurationChanged(newConfig: Configuration) {
-        rebuildIfGeometryChanged()
+        // A new wallpaper or a switch to dark mode also lands here.
+        if (activeViews.isNotEmpty() && resolveIndicatorColor() != indicatorColor) {
+            rebuild(gestureZones(settings))
+        } else {
+            rebuildIfGeometryChanged()
+        }
     }
+
+    private fun resolveIndicatorColor(): Int =
+        settings.indicatorColor.takeIf { it != GestureSettings.SYSTEM_COLOR }
+            ?: systemAccent(context)
 
     /**
      * Zone windows are sized in pixels from the display's dimensions, and the system keeps
@@ -155,11 +177,11 @@ class EdgeOverlayController(
     private fun rebuildIfGeometryChanged() {
         if (activeViews.isEmpty()) return
         if (currentGeometry() == lastGeometry) return
-        rebuild(GESTURE_ZONES)
+        rebuild(gestureZones(settings))
     }
 
     /**
-     * Full display size, density, and nav-bar insets the zone layout depends on. The insets
+     * Full display size, density, and tappable nav-bar insets the zone layout depends on. The insets
      * are part of the comparison because a 90°→270° flip keeps the same width and height
      * while the 3-button bar jumps to the opposite side — the zones must re-lay out for
      * that even though the display size alone looks unchanged.
@@ -177,7 +199,14 @@ class EdgeOverlayController(
         val density = context.resources.displayMetrics.density
         return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
             val metrics = windowManager.currentWindowMetrics
-            val nav = metrics.windowInsets.getInsets(WindowInsets.Type.navigationBars())
+            // Only the part of the bar that takes taps matters here. A 3-button bar reports its
+            // full height; a gesture bar reports zero, because touches on it go to whatever is
+            // underneath. Offsetting by navigationBars() instead would float the zone above a
+            // gesture bar that never hands the swipe over, so swipes from the screen edge
+            // would miss it. Visibility is ignored so that apps hiding the bar for full screen
+            // don't move the zones onto buttons that can slide back in at any moment.
+            val nav = metrics.windowInsets
+                .getInsetsIgnoringVisibility(WindowInsets.Type.tappableElement())
             ScreenGeometry(
                 metrics.bounds.width(), metrics.bounds.height(), density,
                 nav.left, nav.right, nav.bottom,
@@ -198,18 +227,25 @@ class EdgeOverlayController(
         // even if a rotation lands mid-rebuild; the listener re-runs us if it changed again.
         val geometry = currentGeometry()
         lastGeometry = geometry
+        indicatorColor = resolveIndicatorColor()
         for (zone in zones) {
             val view = View(context).apply {
-                // DEBUG_SHOW_ZONES tints the touch areas so they can be seen while testing.
-                setBackgroundColor(if (DEBUG_SHOW_ZONES) ZONE_DEBUG_COLOR else android.graphics.Color.TRANSPARENT)
+                // The Customize screen can tint the touch areas while they are adjusted.
+                setBackgroundColor(if (showZones) ZONE_TINT_COLOR else android.graphics.Color.TRANSPARENT)
             }
-            val minDistanceDp = if (zone.id == ZoneId.BOTTOM) BOTTOM_MIN_DISTANCE_DP else SIDE_MIN_DISTANCE_DP
+            val minDistanceDp = (if (zone.id == ZoneId.BOTTOM) settings.homeSwipeDp else settings.backSwipeDp).toFloat()
             // Only Back is cancellable: its arrow slides back into the edge with the finger,
-            // so the cancel is visible. The bottom zone draws nothing to show one.
-            val cancelDistanceDp = if (zone.id == ZoneId.BOTTOM) null else SIDE_CANCEL_DISTANCE_DP
+            // so the cancel is visible.
+            val cancelDistanceDp = if (zone.id == ZoneId.BOTTOM) null else minDistanceDp * SIDE_CANCEL_FRACTION
             val armDistancePx = minDistanceDp * context.resources.displayMetrics.density
-            val indicator: OverlayIndicator?
-            val feedback: SwipeDetector.Feedback?
+            val style = IndicatorStyle(
+                scale = settings.indicatorSizePercent / 100f,
+                opacity = settings.indicatorOpacityPercent / 100f,
+                color = indicatorColor,
+                speed = settings.animationSpeedPercent / 100f,
+            )
+            val indicator: OverlayIndicator
+            val feedback: SwipeDetector.Feedback
             when (zone.id) {
                 ZoneId.LEFT_EDGE, ZoneId.RIGHT_EDGE -> {
                     val ind = BackIndicator(
@@ -219,6 +255,7 @@ class EdgeOverlayController(
                         armDistancePx = armDistancePx,
                         edgeOffsetPx = if (zone.id == ZoneId.LEFT_EDGE) geometry.navLeft else geometry.navRight,
                         windowType = WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
+                        style = style,
                     )
                     indicator = ind
                     feedback = object : SwipeDetector.Feedback {
@@ -237,12 +274,28 @@ class EdgeOverlayController(
                     }
                 }
                 ZoneId.BOTTOM -> {
-                    // No indicator for the bottom zone. As an accessibility overlay it would
-                    // stack above the 3-button bar — either drawn across the buttons or as a
-                    // second handle hovering just above them — and gesture-nav devices
-                    // already draw their own pill. The haptic on trigger is the feedback.
-                    indicator = null
-                    feedback = null
+                    // Only visible during a gesture: at rest it would double the pill that
+                    // gesture-nav devices draw, or hover above a 3-button bar.
+                    val handle = HomeHandle(
+                        context = context,
+                        windowManager = windowManager,
+                        bottomOffsetPx = geometry.navBottom,
+                        look = style,
+                    )
+                    indicator = handle
+                    feedback = object : SwipeDetector.Feedback {
+                        override fun onStart(rawX: Float, rawY: Float) = handle.onGestureStart(rawX)
+                        override fun onProgress(distancePx: Float, rawX: Float, rawY: Float) =
+                            handle.onGestureProgress(distancePx, rawX)
+                        override fun onArmed() = Unit
+                        override fun onDisarmed() = Unit
+                        override fun onHold() = handle.onHold()
+                        override fun onSideArmed(direction: Int) {
+                            handle.onSideArmed(direction)
+                            hapticTick()
+                        }
+                        override fun onEnd(fired: Boolean) = handle.onGestureEnd(fired)
+                    }
                 }
             }
             view.setOnTouchListener(
@@ -258,6 +311,13 @@ class EdgeOverlayController(
                     // we get ACTION_DOWN — require only a short confirmation, not a full swipe.
                     minDistanceDp = minDistanceDp,
                     cancelDistanceDp = cancelDistanceDp,
+                    holdMs = settings.holdMs.toLong(),
+                    holdStillnessDp = settings.holdMovementDp.toFloat(),
+                    onSideSwipe = if (zone.id == ZoneId.BOTTOM && settings.switchApps) {
+                        // Swiping right pulls the previous app in from the left.
+                        { toRight -> dispatcher.switchApp(older = toRight) }
+                    } else null,
+                    sideDistanceDp = settings.switchSwipeDp.toFloat(),
                     feedback = feedback,
                     onUnusedTouch = { samples -> replayUnusedTouch(samples) },
                     onStreamStart = {
@@ -272,6 +332,13 @@ class EdgeOverlayController(
                     },
                 )
             )
+            // Switching between buttons and gestures, or hiding the bar over adb, changes the
+            // insets without a configuration or display change. Posted, because a rebuild
+            // removes the very view this is being dispatched to.
+            view.setOnApplyWindowInsetsListener { _, insets ->
+                mainHandler.post { rebuildIfGeometryChanged() }
+                insets
+            }
             val params = layoutParamsFor(zone, geometry)
             try {
                 windowManager.addView(view, params)
@@ -283,10 +350,8 @@ class EdgeOverlayController(
                     }
                 }
                 activeViews[zone.id] = view
-                if (indicator != null) {
-                    indicator.attach()
-                    indicators[zone.id] = indicator
-                }
+                indicator.attach()
+                indicators[zone.id] = indicator
             } catch (t: Throwable) {
                 Log.e(TAG, "Failed to add overlay for ${zone.id}", t)
             }
@@ -306,6 +371,9 @@ class EdgeOverlayController(
             return
         }
         for ((_, v) in activeViews) {
+            // A removed window can still be handed a touch that was already on its way, but
+            // never the end of it. Listening to it would leave the zones held for good.
+            v.setOnTouchListener(null)
             try {
                 windowManager.removeView(v)
             } catch (_: Throwable) { /* ignore */ }
@@ -459,7 +527,9 @@ class EdgeOverlayController(
     }
 
     private fun hapticTick() {
-        val effect = VibrationEffect.createOneShot(12L, VibrationEffect.DEFAULT_AMPLITUDE)
+        if (settings.vibrationPercent == 0) return
+        val amplitude = (settings.vibrationPercent * 255 / 100).coerceIn(1, 255)
+        val effect = VibrationEffect.createOneShot(12L, amplitude)
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
             val mgr = context.getSystemService(Context.VIBRATOR_MANAGER_SERVICE) as? VibratorManager
             mgr?.defaultVibrator?.vibrate(effect)
@@ -476,8 +546,8 @@ class EdgeOverlayController(
     ): WindowManager.LayoutParams {
         val thicknessPx = (zone.thicknessDp * geometry.density).toInt().coerceAtLeast(1)
         // Each zone is pinned to its physical edge (insets are not fitted) and then pushed
-        // in by that edge's nav-bar inset (zero for bar-free edges), so it sits just past
-        // the bar — the bar sits at the bottom in portrait and moves to a side in landscape
+        // in by that edge's tappable nav-bar inset (zero for bar-free edges and for gesture
+        // bars, which take no touches), so it sits just past a button bar — the bar sits at the bottom in portrait and moves to a side in landscape
         // with 3-button nav. The zones are accessibility overlays, which the system stacks
         // ABOVE the navigation bar, so a zone that reached across the inset would swallow
         // every Back/Home/Recents button tap and hand it back only through the replay
@@ -525,15 +595,10 @@ class EdgeOverlayController(
 
     companion object {
         private const val TAG = "EdgeOverlayController"
-        private const val SIDE_MIN_DISTANCE_DP = 24f
-
         // An armed back swipe dragged back to within this distance of where it began is
-        // cancelled. The touch begins inside the 16dp edge zone, so this is "the finger is
-        // back at the edge" without demanding it retrace to its exact starting pixel; the
-        // 8dp gap below SIDE_MIN_DISTANCE_DP keeps finger jitter around the arm point from
-        // flickering between armed and cancelled.
-        private const val SIDE_CANCEL_DISTANCE_DP = 16f
-        private const val BOTTOM_MIN_DISTANCE_DP = 10f
+        // cancelled, as a fraction of the distance that armed it. The gap between the two
+        // keeps finger jitter around the arm point from flickering between them.
+        private const val SIDE_CANCEL_FRACTION = 2f / 3f
         private const val MAX_REPLAY_MS = 3_000L
 
         // Grace for hiding an indicator window that covers the replay's tap point (side
@@ -562,9 +627,7 @@ class EdgeOverlayController(
         private const val HOLD_TIMEOUT_MARGIN_MS = 100L
         private const val TAP_SLOP_PX = 12f
 
-        // Set true to tint the gesture zones so their touch areas are visible while testing.
-        private const val DEBUG_SHOW_ZONES = false
-        private const val ZONE_DEBUG_COLOR = 0x552196F3 // translucent blue
+        private const val ZONE_TINT_COLOR = 0x552196F3 // translucent blue
     }
 }
 
@@ -576,6 +639,9 @@ class EdgeOverlayController(
 interface GestureDispatcher {
     /** Fires a navigation action (Back/Home/Recents). */
     fun trigger(action: com.ogesture.data.GestureAction)
+
+    /** Opens the previously used app, or steps back towards the newest, if there is one. */
+    fun switchApp(older: Boolean)
 
     /**
      * Re-injects a touch the overlay consumed but didn't use, so it reaches the UI

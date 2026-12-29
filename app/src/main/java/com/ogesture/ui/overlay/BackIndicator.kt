@@ -10,6 +10,7 @@ import android.os.Build
 import android.view.Gravity
 import android.view.View
 import android.view.WindowManager
+import android.view.animation.OvershootInterpolator
 import android.widget.FrameLayout
 
 /**
@@ -40,13 +41,14 @@ class BackIndicator(
      * the way the touch zones do.
      */
     private val windowType: Int = WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
+    private val style: IndicatorStyle = IndicatorStyle(),
 ) : OverlayIndicator {
     private val density = context.resources.displayMetrics.density
-    private val pillSizePx = (PILL_SIZE_DP * density)
+    private val pillSizePx = (PILL_SIZE_DP * density * style.scale)
     private val peekPx = (PEEK_DP * density)
 
-    private val root = FrameLayout(context)
-    private val arrow = BackArrowView(context).apply {
+    private val root = FrameLayout(context).apply { alpha = style.opacity }
+    private val arrow = BackArrowView(context, style).apply {
         val size = pillSizePx.toInt()
         layoutParams = FrameLayout.LayoutParams(size, size).apply {
             gravity = (if (fromLeftEdge) Gravity.START else Gravity.END) or Gravity.TOP
@@ -65,7 +67,8 @@ class BackIndicator(
     override fun attach() {
         if (attached) return
         val params = WindowManager.LayoutParams(
-            (pillSizePx + peekPx).toInt(),
+            // Room for the pulse when the gesture arms.
+            (pillSizePx * ARMED_SCALE + peekPx).toInt(),
             WindowManager.LayoutParams.MATCH_PARENT,
             windowType,
             WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
@@ -149,6 +152,13 @@ class BackIndicator(
     fun onArmed() {
         arrow.alpha = 1f
         applyProgress(1f)
+        arrow.scaleX = 1f
+        arrow.scaleY = 1f
+        arrow.animate()
+            .scaleX(ARMED_SCALE).scaleY(ARMED_SCALE)
+            .setInterpolator(OvershootInterpolator())
+            .setDuration(style.duration(160L))
+            .start()
     }
 
     /**
@@ -156,6 +166,9 @@ class BackIndicator(
      * cancel reads at a glance, and keeps tracking the finger in case it swipes out again.
      */
     fun onDisarmed() {
+        arrow.animate().cancel()
+        arrow.scaleX = 1f
+        arrow.scaleY = 1f
         arrow.alpha = DISARMED_ALPHA
     }
 
@@ -164,7 +177,8 @@ class BackIndicator(
         arrow.animate()
             .translationX(retractX)
             .alpha(0f)
-            .setDuration(if (fired) 120L else 180L)
+            .setInterpolator(null)
+            .setDuration(style.duration(if (fired) 140L else 200L))
             .start()
     }
 
@@ -178,6 +192,7 @@ class BackIndicator(
     private companion object {
         const val PILL_SIZE_DP = 36f
         const val PEEK_DP = 10f
+        const val ARMED_SCALE = 1.12f
         const val DISARMED_ALPHA = 0.4f
 
         // Vertical follow: the pill moves this fraction of the finger's vertical travel,
@@ -187,16 +202,16 @@ class BackIndicator(
 }
 
 /** A round dark pill with a left-pointing "back" chevron, whichever edge it comes from. */
-private class BackArrowView(context: Context) : View(context) {
+private class BackArrowView(context: Context, style: IndicatorStyle) : View(context) {
 
     private val pillPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        color = 0xE0202124.toInt()
-        style = Paint.Style.FILL
+        color = style.color
+        this.style = Paint.Style.FILL
     }
     private val arrowPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        color = 0xFFFFFFFF.toInt()
-        style = Paint.Style.STROKE
-        strokeWidth = 2.2f * context.resources.displayMetrics.density
+        color = style.contrastColor
+        this.style = Paint.Style.STROKE
+        strokeWidth = 2.2f * style.scale * context.resources.displayMetrics.density
         strokeCap = Paint.Cap.ROUND
         strokeJoin = Paint.Join.ROUND
     }

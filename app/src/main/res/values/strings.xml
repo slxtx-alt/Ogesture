@@ -2,7 +2,7 @@
     <string name="app_name">Ogesture</string>
 
     <string name="accessibility_service_label">Ogesture</string>
-    <string name="accessibility_service_description">Performs Back, Home, and Recents when an edge zone is swiped.</string>
+    <string name="accessibility_service_description">Performs Back, Home, and Recents, and changes apps, when an edge zone is swiped.</string>
 
     <string name="setup_title">Setup</string>
     <string name="permission_accessibility">Accessibility service</string>
@@ -21,7 +21,7 @@
 
     <string name="a11y_consent_title">Before you turn on Accessibility</string>
     <string name="a11y_consent_why_label">Why Ogesture needs it</string>
-    <string name="a11y_consent_why_body">Android only lets an accessibility service perform Back, Home, and Recents. Ogesture uses it for nothing else — it runs one of those actions when you swipe in from a screen edge.</string>
+    <string name="a11y_consent_why_body">Android only lets an accessibility service perform Back, Home, and Recents. Ogesture runs one of those actions when you swipe from a screen edge. The service also tells Ogesture which app is in front, so it can turn gestures off in apps you choose and return to recent apps when you swipe along the bottom edge. It never reads what is on your screen.</string>
     <string name="a11y_consent_data_label">Your data is safe</string>
     <string name="a11y_consent_data_body">Nothing is collected, stored off your phone, or shared with anyone. Ogesture has no internet permission, no ads, and no analytics. Your settings stay on this device and are deleted when you uninstall the app.</string>
     <string name="a11y_consent_control_label">You stay in control</string>
@@ -54,6 +54,55 @@
     <string name="gesture_recents_desc">Swipe up from the bottom edge and hold.</string>
     <string name="gesture_back_label">Back</string>
     <string name="gesture_back_desc">Swipe inward from the left or right edge.</string>
+
+    <string name="gesture_switch_label">Change apps</string>
+    <string name="gesture_switch_desc">Swipe right along the bottom edge for the previous app, left to come back.</string>
+
+    <string name="customize_title">Customize</string>
+    <string name="customize_entry_desc">Adjust sensitivity, touch zones, animation and vibration.</string>
+    <string name="customize_back">Back</string>
+    <string name="customize_reset">Reset</string>
+    <string name="customize_show_zones">Show touch zones</string>
+    <string name="customize_show_zones_desc">Tints the zones while you are in this app.</string>
+    <string name="customize_home_header">Home and Recents</string>
+    <string name="customize_switch_header">Change apps</string>
+    <string name="customize_look_header">Look and feel</string>
+    <string name="customize_swipe_distance">Swipe distance</string>
+    <string name="customize_hold_time">Hold time for Recents</string>
+    <string name="customize_hold_movement">Finger movement allowed while holding</string>
+    <string name="customize_zone_height">Zone height</string>
+    <string name="customize_zone_width">Zone width</string>
+    <string name="customize_zone_thickness">Zone thickness</string>
+    <string name="customize_zone_length">Zone length</string>
+    <string name="customize_switch_apps">Swipe along the bottom edge</string>
+    <string name="customize_switch_apps_desc">Right for the previous app, left to come back.</string>
+    <string name="customize_system_recents">System\'s recent apps</string>
+    <string name="customize_system_recents_ready">In use, through Shizuku.</string>
+    <string name="customize_system_recents_ask">Allow Shizuku access to use the same list as the Recents screen.</string>
+    <string name="customize_system_recents_off">Needs Shizuku to be running. Until then, only apps opened since Ogesture started are included.</string>
+    <string name="customize_color">Color</string>
+    <string name="customize_size">Size</string>
+    <string name="customize_opacity">Opacity</string>
+    <string name="customize_speed">Animation speed</string>
+    <string name="customize_vibration">Vibration strength</string>
+    <string name="unit_dp">%1$d dp</string>
+    <string name="unit_ms">%1$d ms</string>
+    <string name="unit_percent">%1$d%%</string>
+    <string name="color_system">System</string>
+    <string name="color_dark">Dark</string>
+    <string name="color_white">White</string>
+    <string name="color_blue">Blue</string>
+    <string name="color_green">Green</string>
+    <string name="color_orange">Orange</string>
+    <string name="color_pink">Pink</string>
+    <string name="color_custom">Custom</string>
+    <string name="color_picker_title">Custom color</string>
+    <string name="color_picker_hue">Hue</string>
+    <string name="color_picker_saturation">Saturation</string>
+    <string name="color_picker_brightness">Brightness</string>
+    <string name="color_picker_hex">Hex code</string>
+    <string name="color_picker_save">Save</string>
+    <string name="color_picker_cancel">Cancel</string>
 
     <string name="compat_title">App compatibility</string>
     <string name="compat_screen_title">App compatibility</string>
