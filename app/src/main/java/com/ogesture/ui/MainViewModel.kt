@@ -5,6 +5,7 @@ import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.ogesture.data.GestureSettings
 import com.ogesture.data.SettingsRepository
+import com.ogesture.data.ZoneId
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.stateIn
@@ -51,10 +52,8 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         viewModelScope.launch { repo.updateGestureSettings(change) }
     }
 
-    val showZones: StateFlow<Boolean> = repo.showZones
-
-    fun setShowZones(show: Boolean) {
-        repo.showZones.value = show
+    fun showZones(zones: Set<ZoneId>) {
+        repo.shownZones.value = zones
     }
 
     val excludedApps: StateFlow<Set<String>> = repo.excludedApps.stateIn(

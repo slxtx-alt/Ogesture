@@ -1,8 +1,15 @@
 package com.ogesture.ui
 
 import androidx.annotation.StringRes
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -19,13 +26,13 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.sizeIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
-import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -33,8 +40,10 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SegmentedButton
+import androidx.compose.material3.SegmentedButtonDefaults
+import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.Slider
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -44,6 +53,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -52,6 +62,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
@@ -61,20 +72,22 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.ogesture.R
 import com.ogesture.data.GestureSettings
-import com.ogesture.tasks.SystemTasks
+import com.ogesture.data.IndicatorMode
+import com.ogesture.data.ZoneId
+import com.ogesture.service.OpenApps
 import com.ogesture.ui.theme.systemAccent
-import kotlin.math.roundToInt
 import rikka.shizuku.Shizuku
+import kotlin.math.roundToInt
 
-/** Sliders for how gestures are recognised and how they look. Changes apply right away. */
+/** How the gestures look and feel. Changes apply right away. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun CustomizeScreen(onBack: () -> Unit, viewModel: MainViewModel = viewModel()) {
     val settings by viewModel.gestureSettings.collectAsState()
-    val showZones by viewModel.showZones.collectAsState()
     val update = viewModel::updateGestureSettings
 
     Scaffold(
@@ -91,9 +104,7 @@ fun CustomizeScreen(onBack: () -> Unit, viewModel: MainViewModel = viewModel()) 
                     }
                 },
                 actions = {
-                    TextButton(onClick = { update { GestureSettings() } }) {
-                        Text(stringResource(R.string.customize_reset))
-                    }
+                    ResetButton(settings, update, GestureSettings::withDefaultLook)
                 },
                 colors = TopAppBarDefaults.topAppBarColors(
                     containerColor = MaterialTheme.colorScheme.surface,
@@ -111,67 +122,12 @@ fun CustomizeScreen(onBack: () -> Unit, viewModel: MainViewModel = viewModel()) 
         ) {
             Spacer(modifier = Modifier.height(8.dp))
             SettingsCard {
-                SwitchRow(R.string.customize_show_zones, R.string.customize_show_zones_desc, showZones) {
-                    viewModel.setShowZones(it)
-                }
-            }
-
-            Header(R.string.customize_home_header)
-            SettingsCard {
-                SliderRow(R.string.customize_swipe_distance, R.string.unit_dp, settings.homeSwipeDp, GestureSettings.HOME_SWIPE_DP) { v ->
-                    update { it.copy(homeSwipeDp = v) }
-                }
-                SliderRow(R.string.customize_hold_time, R.string.unit_ms, settings.holdMs, GestureSettings.HOLD_MS, step = 10) { v ->
-                    update { it.copy(holdMs = v) }
-                }
-                SliderRow(R.string.customize_hold_movement, R.string.unit_dp, settings.holdMovementDp, GestureSettings.HOLD_MOVEMENT_DP) { v ->
-                    update { it.copy(holdMovementDp = v) }
-                }
-                SliderRow(R.string.customize_zone_height, R.string.unit_dp, settings.bottomHeightDp, GestureSettings.ZONE_DEPTH_DP) { v ->
-                    update { it.copy(bottomHeightDp = v) }
-                }
-                SliderRow(R.string.customize_zone_width, R.string.unit_percent, settings.bottomWidthPercent, GestureSettings.ZONE_LENGTH_PERCENT) { v ->
-                    update { it.copy(bottomWidthPercent = v) }
-                }
-            }
-
-            Header(R.string.customize_switch_header)
-            SettingsCard {
-                SwitchRow(R.string.customize_switch_apps, R.string.customize_switch_apps_desc, settings.switchApps) { v ->
-                    update { it.copy(switchApps = v) }
-                }
-                if (settings.switchApps) {
-                    SliderRow(R.string.customize_swipe_distance, R.string.unit_dp, settings.switchSwipeDp, GestureSettings.SWITCH_SWIPE_DP) { v ->
-                        update { it.copy(switchSwipeDp = v) }
-                    }
-                    SystemTasksRow()
-                }
-            }
-
-            Header(R.string.gesture_back_label)
-            SettingsCard {
-                SliderRow(R.string.customize_swipe_distance, R.string.unit_dp, settings.backSwipeDp, GestureSettings.BACK_SWIPE_DP) { v ->
-                    update { it.copy(backSwipeDp = v) }
-                }
-                SliderRow(R.string.customize_zone_thickness, R.string.unit_dp, settings.sideThicknessDp, GestureSettings.ZONE_DEPTH_DP) { v ->
-                    update { it.copy(sideThicknessDp = v) }
-                }
-                SliderRow(R.string.customize_zone_length, R.string.unit_percent, settings.sideLengthPercent, GestureSettings.ZONE_LENGTH_PERCENT) { v ->
-                    update { it.copy(sideLengthPercent = v) }
-                }
-            }
-
-            Header(R.string.customize_look_header)
-            SettingsCard {
                 ColorRow(
                     selected = settings.indicatorColor,
                     custom = settings.customColor,
                     onPreset = { v -> update { it.copy(indicatorColor = v) } },
                     onCustom = { v -> update { it.copy(indicatorColor = v, customColor = v) } },
                 )
-                SliderRow(R.string.customize_size, R.string.unit_percent, settings.indicatorSizePercent, GestureSettings.INDICATOR_SIZE_PERCENT) { v ->
-                    update { it.copy(indicatorSizePercent = v) }
-                }
                 SliderRow(R.string.customize_opacity, R.string.unit_percent, settings.indicatorOpacityPercent, GestureSettings.PERCENT) { v ->
                     update { it.copy(indicatorOpacityPercent = v) }
                 }
@@ -182,35 +138,229 @@ fun CustomizeScreen(onBack: () -> Unit, viewModel: MainViewModel = viewModel()) 
                     update { it.copy(vibrationPercent = v) }
                 }
             }
+
+            Header(R.string.customize_mode)
+            SettingsCard {
+                val mode = settings.indicatorMode
+                ModeRow(mode) { v -> update { it.copy(indicatorMode = v) } }
+                // Each style keeps its own sizes.
+                key(mode) {
+                    SliderRow(R.string.size_bottom, R.string.unit_percent, settings.bottomSizes.getValue(mode), GestureSettings.INDICATOR_SIZE_PERCENT) { v ->
+                        update { it.copy(bottomSizes = it.bottomSizes + (mode to v)) }
+                    }
+                    SliderRow(R.string.size_side, R.string.unit_percent, settings.sideSizes.getValue(mode), GestureSettings.INDICATOR_SIZE_PERCENT) { v ->
+                        update { it.copy(sideSizes = it.sideSizes + (mode to v)) }
+                    }
+                }
+            }
         }
     }
 }
 
-/** Row on the main screen that opens [CustomizeScreen]. */
+/**
+ * The main screen's gestures. Each can be turned off, and opens up to its own settings; while
+ * it is open, the edge it starts from is tinted, so changes to it can be seen.
+ */
 @Composable
-fun CustomizeEntryCard(onClick: () -> Unit) {
-    Surface(
-        onClick = onClick,
-        shape = MaterialTheme.shapes.extraLarge,
-        color = MaterialTheme.colorScheme.surfaceContainerHigh,
-        modifier = Modifier.fillMaxWidth(),
+fun GesturesCard(
+    settings: GestureSettings,
+    update: ((GestureSettings) -> GestureSettings) -> Unit,
+    showZones: (Set<ZoneId>) -> Unit,
+) {
+    var opened by rememberSaveable { mutableStateOf<String?>(null) }
+    fun toggle(section: String) { opened = section.takeIf { opened != section } }
+
+    val openGesture = Gesture.entries.firstOrNull { it.name == opened && it.isOn(settings) }
+    val zones = when {
+        openGesture != null -> openGesture.zones
+        opened == BOTTOM_EDGE -> setOf(ZoneId.BOTTOM)
+        else -> emptySet()
+    }
+    // Only while this screen is in front: the tint must not follow the user into other apps.
+    LifecycleResumeEffect(zones) {
+        showZones(zones)
+        onPauseOrDispose { showZones(emptySet()) }
+    }
+
+    SettingsCard {
+        for (gesture in Gesture.entries) {
+            val on = gesture.isOn(settings)
+            val name = stringResource(gesture.label)
+            val expanded = gesture == openGesture
+            GestureRow(
+                gesture,
+                enabled = on,
+                modifier = Modifier.clickable(enabled = on) { toggle(gesture.name) },
+            ) {
+                if (on) ExpandArrow(name, expanded)
+                Switch(
+                    checked = on,
+                    onCheckedChange = { v -> update { gesture.turn(v, it) } },
+                    modifier = Modifier.semantics { contentDescription = name },
+                )
+            }
+            Expandable(expanded, settings, update, gesture::reset) {
+                GestureSliders(gesture, settings, update)
+            }
+        }
+        if (settings.home || settings.recents || settings.switchApps) {
+            val expanded = opened == BOTTOM_EDGE
+            BottomEdgeRow(modifier = Modifier.clickable { toggle(BOTTOM_EDGE) }) {
+                ExpandArrow(stringResource(R.string.bottom_edge_label), expanded)
+            }
+            Expandable(expanded, settings, update, GestureSettings::withDefaultBottomEdge) {
+                SliderRow(R.string.customize_zone_height, R.string.unit_dp, settings.bottomHeightDp, GestureSettings.ZONE_DEPTH_DP) { v ->
+                    update { it.copy(bottomHeightDp = v) }
+                }
+                SliderRow(R.string.customize_zone_width, R.string.unit_percent, settings.bottomWidthPercent, GestureSettings.ZONE_LENGTH_PERCENT) { v ->
+                    update { it.copy(bottomWidthPercent = v) }
+                }
+            }
+        }
+    }
+}
+
+private const val BOTTOM_EDGE = "BOTTOM_EDGE"
+
+@Composable
+private fun ExpandArrow(name: String, expanded: Boolean) {
+    val turned by animateFloatAsState(if (expanded) 180f else 0f, label = "arrow")
+    Icon(
+        Icons.Filled.KeyboardArrowDown,
+        contentDescription = stringResource(R.string.customize_gesture_settings, name),
+        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+        modifier = Modifier.rotate(turned),
+    )
+}
+
+/** Settings that unfold straight down below their row, with a way back to the defaults. */
+@Composable
+private fun Expandable(
+    expanded: Boolean,
+    settings: GestureSettings,
+    update: ((GestureSettings) -> GestureSettings) -> Unit,
+    reset: (GestureSettings) -> GestureSettings,
+    sliders: @Composable () -> Unit,
+) {
+    AnimatedVisibility(
+        visible = expanded,
+        enter = expandVertically(expandFrom = Alignment.Top) + fadeIn(),
+        exit = shrinkVertically(shrinkTowards = Alignment.Top) + fadeOut(),
     ) {
-        Row(
-            modifier = Modifier.padding(horizontal = 20.dp, vertical = 16.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(16.dp),
-        ) {
+        Column(modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp)) {
+            sliders()
+            Box(modifier = Modifier.align(Alignment.End).padding(horizontal = 12.dp)) {
+                ResetButton(settings, update, reset)
+            }
+        }
+    }
+}
+
+/** Greyed out when there is nothing to put back. */
+@Composable
+private fun ResetButton(
+    settings: GestureSettings,
+    update: ((GestureSettings) -> GestureSettings) -> Unit,
+    reset: (GestureSettings) -> GestureSettings,
+) {
+    TextButton(onClick = { update(reset) }, enabled = reset(settings) != settings) {
+        Text(stringResource(R.string.customize_reset))
+    }
+}
+
+@Composable
+private fun GestureSliders(
+    gesture: Gesture,
+    settings: GestureSettings,
+    update: ((GestureSettings) -> GestureSettings) -> Unit,
+) {
+    when (gesture) {
+        Gesture.BACK -> {
+            SliderRow(R.string.customize_swipe_distance, R.string.unit_dp, settings.backSwipeDp, GestureSettings.BACK_SWIPE_DP) { v ->
+                update { it.copy(backSwipeDp = v) }
+            }
+            SliderRow(R.string.customize_zone_thickness, R.string.unit_dp, settings.sideThicknessDp, GestureSettings.ZONE_DEPTH_DP) { v ->
+                update { it.copy(sideThicknessDp = v) }
+            }
+            SliderRow(R.string.customize_zone_length, R.string.unit_percent, settings.sideLengthPercent, GestureSettings.ZONE_LENGTH_PERCENT) { v ->
+                update { it.copy(sideLengthPercent = v) }
+            }
+        }
+        Gesture.HOME ->
+            SliderRow(R.string.customize_swipe_distance, R.string.unit_dp, settings.homeSwipeDp, GestureSettings.HOME_SWIPE_DP) { v ->
+                update { it.copy(homeSwipeDp = v) }
+            }
+        Gesture.RECENTS -> {
+            SliderRow(R.string.customize_hold_time, R.string.unit_ms, settings.holdMs, GestureSettings.HOLD_MS, step = 10) { v ->
+                update { it.copy(holdMs = v) }
+            }
+            SliderRow(R.string.customize_hold_movement, R.string.unit_dp, settings.holdMovementDp, GestureSettings.HOLD_MOVEMENT_DP) { v ->
+                update { it.copy(holdMovementDp = v) }
+            }
+        }
+        Gesture.SWITCH_APPS -> {
+            SliderRow(R.string.customize_swipe_distance, R.string.unit_dp, settings.switchSwipeDp, GestureSettings.SWITCH_SWIPE_DP) { v ->
+                update { it.copy(switchSwipeDp = v) }
+            }
+            ShizukuRow(settings.skipClosedApps) { v -> update { it.copy(skipClosedApps = v) } }
+        }
+    }
+}
+
+/** Optional access to which apps were closed in Recents. */
+@Composable
+private fun ShizukuRow(on: Boolean, onChange: (Boolean) -> Unit) {
+    var access by remember { mutableStateOf(OpenApps.access()) }
+    DisposableEffect(Unit) {
+        val received = Shizuku.OnBinderReceivedListener { access = OpenApps.access() }
+        val dead = Shizuku.OnBinderDeadListener { access = OpenApps.access() }
+        val answered = Shizuku.OnRequestPermissionResultListener { _, _ -> access = OpenApps.access() }
+        Shizuku.addBinderReceivedListenerSticky(received)
+        Shizuku.addBinderDeadListener(dead)
+        Shizuku.addRequestPermissionResultListener(answered)
+        onDispose {
+            Shizuku.removeBinderReceivedListener(received)
+            Shizuku.removeBinderDeadListener(dead)
+            Shizuku.removeRequestPermissionResultListener(answered)
+        }
+    }
+    Row(
+        modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(16.dp),
+    ) {
+        Column(modifier = Modifier.weight(1f)) {
+            Text(stringResource(R.string.shizuku_title), style = MaterialTheme.typography.titleSmall)
             Text(
-                text = stringResource(R.string.customize_entry_desc),
-                style = MaterialTheme.typography.bodyMedium,
+                stringResource(
+                    when (access) {
+                        OpenApps.Access.READY -> if (on) R.string.shizuku_ready else R.string.shizuku_turned_off
+                        OpenApps.Access.NOT_ALLOWED -> R.string.shizuku_ask
+                        OpenApps.Access.NOT_RUNNING -> R.string.shizuku_off
+                    },
+                ),
+                style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.weight(1f),
             )
-            Text(
-                text = "›",
-                style = MaterialTheme.typography.titleLarge,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
+        }
+        when (access) {
+            OpenApps.Access.READY -> {
+                val name = stringResource(R.string.shizuku_title)
+                Switch(
+                    checked = on,
+                    onCheckedChange = onChange,
+                    modifier = Modifier.semantics { contentDescription = name },
+                )
+            }
+            OpenApps.Access.NOT_ALLOWED -> TextButton(
+                onClick = {
+                    onChange(true)
+                    Shizuku.requestPermission(0)
+                },
+            ) {
+                Text(stringResource(R.string.shizuku_allow))
+            }
+            OpenApps.Access.NOT_RUNNING -> Unit
         }
     }
 }
@@ -271,77 +421,33 @@ private fun SliderRow(
     }
 }
 
-/** Where the list of apps comes from, with a way to allow the better source. */
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun SystemTasksRow() {
-    var status by remember { mutableStateOf(SystemTasks.status()) }
-    DisposableEffect(Unit) {
-        val received = Shizuku.OnBinderReceivedListener { status = SystemTasks.status() }
-        val dead = Shizuku.OnBinderDeadListener { status = SystemTasks.status() }
-        val answered = Shizuku.OnRequestPermissionResultListener { _, _ -> status = SystemTasks.status() }
-        Shizuku.addBinderReceivedListenerSticky(received)
-        Shizuku.addBinderDeadListener(dead)
-        Shizuku.addRequestPermissionResultListener(answered)
-        onDispose {
-            Shizuku.removeBinderReceivedListener(received)
-            Shizuku.removeBinderDeadListener(dead)
-            Shizuku.removeRequestPermissionResultListener(answered)
-        }
-    }
-    Row(
-        modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 10.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(16.dp),
-    ) {
-        Column(modifier = Modifier.weight(1f)) {
-            Text(
-                stringResource(R.string.customize_system_recents),
-                style = MaterialTheme.typography.titleSmall,
-            )
-            Text(
-                stringResource(
-                    when (status) {
-                        SystemTasks.Status.READY -> R.string.customize_system_recents_ready
-                        SystemTasks.Status.NOT_ALLOWED -> R.string.customize_system_recents_ask
-                        SystemTasks.Status.NOT_RUNNING -> R.string.customize_system_recents_off
-                    },
-                ),
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-        }
-        if (status == SystemTasks.Status.NOT_ALLOWED) {
-            TextButton(onClick = { Shizuku.requestPermission(0) }) {
-                Text(stringResource(R.string.reliability_battery_action))
+private fun ModeRow(selected: IndicatorMode, onSelect: (IndicatorMode) -> Unit) {
+    Column(modifier = Modifier.padding(horizontal = 20.dp, vertical = 10.dp)) {
+        SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
+            IndicatorMode.entries.forEachIndexed { index, mode ->
+                SegmentedButton(
+                    selected = mode == selected,
+                    onClick = { onSelect(mode) },
+                    shape = SegmentedButtonDefaults.itemShape(index, IndicatorMode.entries.size),
+                    // The tick would squeeze the names.
+                    icon = {},
+                ) {
+                    Text(
+                        stringResource(
+                            when (mode) {
+                                IndicatorMode.NORMAL -> R.string.customize_mode_normal
+                                IndicatorMode.ISRAEL -> R.string.customize_mode_israel
+                                IndicatorMode.HOLY -> R.string.customize_mode_holy
+                                IndicatorMode.EVIL -> R.string.customize_mode_evil
+                            },
+                        ),
+                        maxLines = 1,
+                    )
+                }
             }
         }
-    }
-}
-
-@Composable
-private fun SwitchRow(
-    @StringRes label: Int,
-    @StringRes description: Int,
-    checked: Boolean,
-    onChange: (Boolean) -> Unit,
-) {
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .toggleable(value = checked, role = Role.Switch, onValueChange = onChange)
-            .padding(horizontal = 20.dp, vertical = 10.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(16.dp),
-    ) {
-        Column(modifier = Modifier.weight(1f)) {
-            Text(stringResource(label), style = MaterialTheme.typography.titleSmall)
-            Text(
-                stringResource(description),
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-        }
-        Switch(checked = checked, onCheckedChange = null)
     }
 }
 

@@ -2,7 +2,7 @@
    Ogesture backs up nothing, as the privacy policy states. android:allowBackup="false" already
    disables cloud backup on every version, but on Android 12+ it deliberately does NOT cover
    device-to-device transfer — that route is closed here. Excluding the data directory root
-   covers the only thing stored: the settings file (gestures on/off, excluded packages).
+   covers the only things stored: the settings and the recently used apps.
 -->
 <data-extraction-rules>
     <cloud-backup>

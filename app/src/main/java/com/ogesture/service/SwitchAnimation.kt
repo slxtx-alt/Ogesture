@@ -1,4 +1,4 @@
-package com.ogesture.tasks
+package com.ogesture.service
 
 import android.app.ActivityOptions
 import android.content.Context

@@ -57,8 +57,8 @@
                 android:resource="@xml/accessibility_service_config" />
         </service>
 
-        <!-- How Shizuku hands the app its connection. Optional: only used for changing apps
-             through the system's recent-apps list, once the user allows it. -->
+        <!-- How Shizuku hands the app its connection. Optional: only used to see
+             which apps were closed in Recents, once the user allows it. -->
         <provider
             android:name="rikka.shizuku.ShizukuProvider"
             android:authorities="${applicationId}.shizuku"

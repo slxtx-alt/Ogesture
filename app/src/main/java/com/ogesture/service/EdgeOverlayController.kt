@@ -59,7 +59,7 @@ class EdgeOverlayController(
     private val indicators = mutableMapOf<ZoneId, OverlayIndicator>()
     private var attached = false
     private var settings = GestureSettings()
-    private var showZones = false
+    private var shownZones = emptySet<ZoneId>()
 
     /** The colour the attached indicators were created with. */
     private var indicatorColor = 0
@@ -114,11 +114,11 @@ class EdgeOverlayController(
             .registerDisplayListener(displayListener, mainHandler)
 
         scope.launch {
-            combine(repo.masterEnabled, repo.gestureSettings, repo.showZones, ::Triple)
+            combine(repo.masterEnabled, repo.gestureSettings, repo.shownZones, ::Triple)
                 .distinctUntilChanged()
                 .collect { (enabled, newSettings, tint) ->
                 settings = newSettings
-                showZones = tint
+                shownZones = tint
                 if (!enabled) {
                     detachAll()
                     return@collect
@@ -230,16 +230,18 @@ class EdgeOverlayController(
         indicatorColor = resolveIndicatorColor()
         for (zone in zones) {
             val view = View(context).apply {
-                // The Customize screen can tint the touch areas while they are adjusted.
-                setBackgroundColor(if (showZones) ZONE_TINT_COLOR else android.graphics.Color.TRANSPARENT)
+                // The app tints a touch area while its settings are open.
+                setBackgroundColor(if (zone.id in shownZones) ZONE_TINT_COLOR else android.graphics.Color.TRANSPARENT)
             }
             val minDistanceDp = (if (zone.id == ZoneId.BOTTOM) settings.homeSwipeDp else settings.backSwipeDp).toFloat()
             // Only Back is cancellable: its arrow slides back into the edge with the finger,
             // so the cancel is visible.
             val cancelDistanceDp = if (zone.id == ZoneId.BOTTOM) null else minDistanceDp * SIDE_CANCEL_FRACTION
             val armDistancePx = minDistanceDp * context.resources.displayMetrics.density
+            val sizes = if (zone.id == ZoneId.BOTTOM) settings.bottomSizes else settings.sideSizes
             val style = IndicatorStyle(
-                scale = settings.indicatorSizePercent / 100f,
+                mode = settings.indicatorMode,
+                scale = sizes.getValue(settings.indicatorMode) / 100f,
                 opacity = settings.indicatorOpacityPercent / 100f,
                 color = indicatorColor,
                 speed = settings.animationSpeedPercent / 100f,
@@ -276,6 +278,7 @@ class EdgeOverlayController(
                 ZoneId.BOTTOM -> {
                     // Only visible during a gesture: at rest it would double the pill that
                     // gesture-nav devices draw, or hover above a 3-button bar.
+                    val risesToAction = zone.action != null || zone.longAction != null
                     val handle = HomeHandle(
                         context = context,
                         windowManager = windowManager,
@@ -286,7 +289,8 @@ class EdgeOverlayController(
                     feedback = object : SwipeDetector.Feedback {
                         override fun onStart(rawX: Float, rawY: Float) = handle.onGestureStart(rawX)
                         override fun onProgress(distancePx: Float, rawX: Float, rawY: Float) =
-                            handle.onGestureProgress(distancePx, rawX)
+                            // Doesn't rise when swiping up would do nothing.
+                            handle.onGestureProgress(if (risesToAction) distancePx else 0f, rawX)
                         override fun onArmed() = Unit
                         override fun onDisarmed() = Unit
                         override fun onHold() = handle.onHold()
@@ -302,7 +306,9 @@ class EdgeOverlayController(
                 SwipeDetector(
                     context = context,
                     direction = zone.swipeDirection,
-                    onShortSwipe = { onZoneTriggered(zone, long = false) },
+                    onShortSwipe = if (zone.action != null) {
+                        { onZoneTriggered(zone, long = false) }
+                    } else null,
                     onLongSwipe = if (zone.longAction != null) {
                         { onZoneTriggered(zone, long = true) }
                     } else null,

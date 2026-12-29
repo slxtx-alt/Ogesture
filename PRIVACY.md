@@ -1,6 +1,6 @@
 # Privacy Policy
 
-**Ogesture** — last updated 20 August 2026
+**Ogesture** — last updated 30 December 2026
 
 Ogesture does not collect, store, transmit, or share any personal data. There are no accounts, no analytics, no crash reporting, and no advertising. Everything the app does happens on your device.
 
@@ -21,12 +21,12 @@ Ogesture runs an Android accessibility service. Android reserves the Back, Home,
 **What the service does.** Three things, and nothing else:
 
 1. **Performs Back, Home, and Recents** when you swipe in from an edge zone.
-2. **Reads the package name of the app currently in the foreground.** This comes from the window-state event — never from screen content. It is used for two purposes: to switch the gesture zones off while you are inside an app you added to the compatibility exclusion list, and to remember up to 20 recently used apps so you can change between them. These package names are held in memory while the service runs, are never written to disk, and never leave the device.
-3. **Reopens a recently used app** when you swipe left or right along the bottom edge. You can turn this off under **Customize**.
+2. **Reads the package name of the app currently in the foreground.** This comes from the window-state event — never from screen content. It is used for two purposes: to switch the gesture zones off while you are inside an app you added to the compatibility exclusion list, and to remember up to 20 recently used apps so you can change between them. The list of recently used apps is stored on the device so it survives a restart; it holds package names in order of use, with no times. None of this ever leaves the device.
+3. **Reopens a recently used app** when you swipe left or right along the bottom edge. You can turn this off on the main screen, which also deletes the list of recently used apps.
+
+**Shizuku (optional).** If you use Shizuku and allow Ogesture to use it, Ogesture asks the system for its recent-apps report just after you leave the Recents screen, to forget the apps you closed there. Only the package names are taken from the report; the rest is discarded right away, and nothing from it is sent anywhere. Ogesture uses Shizuku for nothing else, and you can turn this off under Change apps or withdraw access in the Shizuku app.
 
 **Touch replay.** The service is allowed to dispatch touch gestures. This is used solely to hand back a touch that an edge strip consumed but that did not turn out to be a gesture, so your tap still reaches the app underneath. Ogesture never synthesizes taps of its own and never interacts with the contents of any app on your behalf.
-
-**Shizuku (optional).** If you use Shizuku and allow Ogesture to use it, changing apps works through the system's own recent-apps list instead. Ogesture reads the list when you swipe along the bottom edge and asks the system to reopen one of its entries. It uses only the entries' numbers and order; the list is held in memory and never stored or sent anywhere. Ogesture uses Shizuku for nothing else, and you can withdraw access in the Shizuku app.
 
 You can turn the service off at any time in **Settings › Accessibility › Ogesture**.
 
@@ -48,13 +48,14 @@ Ogesture also reads one system setting, `ENABLED_ACCESSIBILITY_SERVICES`, to che
 
 ## What is stored on your device
 
-Three things, in the app's private storage:
+Four things, in the app's private storage:
 
 - Whether gestures are switched on.
 - The list of apps you excluded, stored as package names.
-- Your choices on the Customize screen.
+- Your gesture settings and your choices on the Look and feel screen.
+- Up to 20 recently used apps, stored as package names, for changing apps. Only while that gesture is on.
 
-That is the entire contents. There is no database of your activity, no history of gestures performed, and no log of which apps you have opened. Uninstalling Ogesture removes all of it.
+That is the entire contents. There is no database of your activity, no history of gestures performed, and no record of when or how long you used an app. Uninstalling Ogesture removes all of it.
 
 ## Backups
 
@@ -76,4 +77,4 @@ If this policy ever changes, the updated version will be published at this addre
 
 ## Contact
 
-Questions: open an issue at <https://github.com/tanujnotes/Ogesture/issues>.
+Questions: open an issue at <https://github.com/slxtx-alt/Ogesture/issues>.

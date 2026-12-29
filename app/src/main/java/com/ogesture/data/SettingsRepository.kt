@@ -6,6 +6,7 @@ import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.intPreferencesKey
+import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.core.stringSetPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import kotlinx.coroutines.flow.Flow
@@ -13,6 +14,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
+import java.util.Locale
 
 private val Context.dataStore: DataStore<Preferences> by preferencesDataStore(name = "settings")
 
@@ -74,7 +76,7 @@ class SettingsRepository private constructor(appContext: Context) {
         }
     }
 
-    /** What the user chose on the Customize screen. */
+    /** What the user chose about the gestures. */
     val gestureSettings: Flow<GestureSettings> =
         store.data.map { it.toGestureSettings() }.distinctUntilChanged()
 
@@ -82,6 +84,9 @@ class SettingsRepository private constructor(appContext: Context) {
     suspend fun updateGestureSettings(change: (GestureSettings) -> GestureSettings) {
         store.edit {
             val new = change(it.toGestureSettings()).clamped()
+            it[KEY_HOME] = new.home
+            it[KEY_RECENTS] = new.recents
+            it[KEY_BACK] = new.back
             it[KEY_SWITCH_APPS] = new.switchApps
             it[KEY_HOME_SWIPE_DP] = new.homeSwipeDp
             it[KEY_HOLD_MS] = new.holdMs
@@ -89,10 +94,13 @@ class SettingsRepository private constructor(appContext: Context) {
             it[KEY_BOTTOM_HEIGHT_DP] = new.bottomHeightDp
             it[KEY_BOTTOM_WIDTH_PERCENT] = new.bottomWidthPercent
             it[KEY_SWITCH_SWIPE_DP] = new.switchSwipeDp
+            it[KEY_SKIP_CLOSED_APPS] = new.skipClosedApps
             it[KEY_BACK_SWIPE_DP] = new.backSwipeDp
             it[KEY_SIDE_THICKNESS_DP] = new.sideThicknessDp
             it[KEY_SIDE_LENGTH_PERCENT] = new.sideLengthPercent
-            it[KEY_INDICATOR_SIZE_PERCENT] = new.indicatorSizePercent
+            it[KEY_INDICATOR_MODE] = new.indicatorMode.name
+            for ((mode, size) in new.bottomSizes) it[sizeKey("bottom", mode)] = size
+            for ((mode, size) in new.sideSizes) it[sizeKey("side", mode)] = size
             it[KEY_INDICATOR_OPACITY_PERCENT] = new.indicatorOpacityPercent
             it[KEY_INDICATOR_COLOR] = new.indicatorColor
             if (new.customColor != null) {
@@ -105,12 +113,15 @@ class SettingsRepository private constructor(appContext: Context) {
         }
     }
 
-    /** Tints the touch zones while the user adjusts them. Deliberately not stored. */
-    val showZones = MutableStateFlow(false)
+    /** The touch zones to tint, while the settings that shape them are open. Never stored. */
+    val shownZones = MutableStateFlow(emptySet<ZoneId>())
 
     private fun Preferences.toGestureSettings(): GestureSettings {
         val d = GestureSettings()
         return GestureSettings(
+            home = this[KEY_HOME] ?: d.home,
+            recents = this[KEY_RECENTS] ?: d.recents,
+            back = this[KEY_BACK] ?: d.back,
             switchApps = this[KEY_SWITCH_APPS] ?: d.switchApps,
             homeSwipeDp = this[KEY_HOME_SWIPE_DP] ?: d.homeSwipeDp,
             holdMs = this[KEY_HOLD_MS] ?: d.holdMs,
@@ -118,10 +129,13 @@ class SettingsRepository private constructor(appContext: Context) {
             bottomHeightDp = this[KEY_BOTTOM_HEIGHT_DP] ?: d.bottomHeightDp,
             bottomWidthPercent = this[KEY_BOTTOM_WIDTH_PERCENT] ?: d.bottomWidthPercent,
             switchSwipeDp = this[KEY_SWITCH_SWIPE_DP] ?: d.switchSwipeDp,
+            skipClosedApps = this[KEY_SKIP_CLOSED_APPS] ?: d.skipClosedApps,
             backSwipeDp = this[KEY_BACK_SWIPE_DP] ?: d.backSwipeDp,
             sideThicknessDp = this[KEY_SIDE_THICKNESS_DP] ?: d.sideThicknessDp,
             sideLengthPercent = this[KEY_SIDE_LENGTH_PERCENT] ?: d.sideLengthPercent,
-            indicatorSizePercent = this[KEY_INDICATOR_SIZE_PERCENT] ?: d.indicatorSizePercent,
+            indicatorMode = IndicatorMode.fromName(this[KEY_INDICATOR_MODE]),
+            bottomSizes = d.bottomSizes.mapValues { (mode, size) -> this[sizeKey("bottom", mode)] ?: size },
+            sideSizes = d.sideSizes.mapValues { (mode, size) -> this[sizeKey("side", mode)] ?: size },
             indicatorOpacityPercent = this[KEY_INDICATOR_OPACITY_PERCENT] ?: d.indicatorOpacityPercent,
             indicatorColor = this[KEY_INDICATOR_COLOR] ?: d.indicatorColor,
             customColor = this[KEY_CUSTOM_COLOR],
@@ -137,6 +151,9 @@ class SettingsRepository private constructor(appContext: Context) {
         private val KEY_AUTO_DISABLED = booleanPreferencesKey("auto_disabled")
         private val KEY_EXCLUDED_APPS = stringSetPreferencesKey("excluded_apps")
 
+        private val KEY_HOME = booleanPreferencesKey("home")
+        private val KEY_RECENTS = booleanPreferencesKey("recents")
+        private val KEY_BACK = booleanPreferencesKey("back")
         private val KEY_SWITCH_APPS = booleanPreferencesKey("switch_apps")
         private val KEY_HOME_SWIPE_DP = intPreferencesKey("home_swipe_dp")
         private val KEY_HOLD_MS = intPreferencesKey("hold_ms")
@@ -144,10 +161,13 @@ class SettingsRepository private constructor(appContext: Context) {
         private val KEY_BOTTOM_HEIGHT_DP = intPreferencesKey("bottom_height_dp")
         private val KEY_BOTTOM_WIDTH_PERCENT = intPreferencesKey("bottom_width_percent")
         private val KEY_SWITCH_SWIPE_DP = intPreferencesKey("switch_swipe_dp")
+        private val KEY_SKIP_CLOSED_APPS = booleanPreferencesKey("skip_closed_apps")
         private val KEY_BACK_SWIPE_DP = intPreferencesKey("back_swipe_dp")
         private val KEY_SIDE_THICKNESS_DP = intPreferencesKey("side_thickness_dp")
         private val KEY_SIDE_LENGTH_PERCENT = intPreferencesKey("side_length_percent")
-        private val KEY_INDICATOR_SIZE_PERCENT = intPreferencesKey("indicator_size_percent")
+        private val KEY_INDICATOR_MODE = stringPreferencesKey("indicator_mode")
+        private fun sizeKey(place: String, mode: IndicatorMode) =
+            intPreferencesKey("${place}_size_percent_${mode.name.lowercase(Locale.ROOT)}")
         private val KEY_INDICATOR_OPACITY_PERCENT = intPreferencesKey("indicator_opacity_percent")
         private val KEY_INDICATOR_COLOR = intPreferencesKey("indicator_color")
         private val KEY_CUSTOM_COLOR = intPreferencesKey("custom_color")

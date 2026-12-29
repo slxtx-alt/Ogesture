@@ -103,4 +103,4 @@ private fun privacyLinkStyles() = TextLinkStyles(
     ),
 )
 
-const val PRIVACY_POLICY_URL = "https://github.com/tanujnotes/Ogesture/blob/main/PRIVACY.md"
+const val PRIVACY_POLICY_URL = "https://github.com/slxtx-alt/Ogesture/blob/main/PRIVACY.md"

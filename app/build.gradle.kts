@@ -12,13 +12,24 @@ android {
     }
 
     defaultConfig {
-        applicationId = "com.ogesture"
+        applicationId = "com.ogesture.fork"
         minSdk = 29
         targetSdk = 36
-        versionCode = 1
-        versionName = "v0.1"
+        versionCode = 2
+        versionName = "1.1"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+    }
+
+    // Set by the release workflow. Without it, release builds come out unsigned.
+    val keystore = System.getenv("KEYSTORE_FILE")
+    if (keystore != null) {
+        signingConfigs.create("release") {
+            storeFile = file(keystore)
+            storePassword = System.getenv("KEYSTORE_PASSWORD")
+            keyAlias = "ogesture"
+            keyPassword = System.getenv("KEYSTORE_PASSWORD")
+        }
     }
 
     buildTypes {
@@ -31,6 +42,7 @@ android {
         release {
             isMinifyEnabled = true
             isShrinkResources = true
+            signingConfig = signingConfigs.findByName("release")
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
         }
     }
@@ -40,7 +52,6 @@ android {
     }
     buildFeatures {
         compose = true
-        aidl = true
     }
 }
 

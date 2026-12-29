@@ -10,12 +10,14 @@ import android.os.SystemClock
 import android.view.Gravity
 import android.view.View
 import android.view.WindowManager
+import com.ogesture.data.IndicatorMode
 import kotlin.math.abs
 import kotlin.math.exp
 
 /**
  * The bottom edge's gesture feedback: a bar that lifts off the edge after the finger,
- * widens a little when Recents opens, and slides along the edge when changing apps.
+ * widens a little when Recents opens, and slides along the edge when changing apps. The
+ * novelty modes draw a [BottomEmblem] in its place, which moves the same way.
  *
  * Its window is only visible while it draws. At rest it holds no drawing surface, and taps
  * handed back to the app at the bottom edge don't have to wait for it to be hidden first.
@@ -38,7 +40,7 @@ class HomeHandle(
         if (attached) return
         val params = WindowManager.LayoutParams(
             WindowManager.LayoutParams.MATCH_PARENT,
-            (WINDOW_HEIGHT_DP * density * look.scale.coerceAtLeast(1f)).toInt(),
+            ((if (look.mode == IndicatorMode.NORMAL) WINDOW_HEIGHT_DP else EMBLEM_WINDOW_HEIGHT_DP) * density * look.scale.coerceAtLeast(1f)).toInt(),
             WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
             WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
                 WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE or
@@ -129,7 +131,14 @@ class HomeHandle(
         private val barWidth = Glide()
         private val barHeight = BAR_HEIGHT_DP * unit
         private val opacity = Glide()
-        private val glides = listOf(lift, shift, barWidth, opacity)
+
+        // How far an emblem has come up from below the edge, from 0 to 1.
+        private val entry = Glide()
+        private val turn = Glide()
+        private var drift = 0f
+        private val glides = listOf(lift, shift, barWidth, opacity, entry, turn)
+        private val emblem =
+            if (look.mode == IndicatorMode.NORMAL) null else BottomEmblem(look.mode, unit, look.color)
 
         private var held = false
         private var direction = 0
@@ -152,12 +161,17 @@ class HomeHandle(
             shift.snap(0f)
             barWidth.snap(REST_WIDTH_DP * unit)
             opacity.snap(0f)
+            entry.snap(0f)
+            turn.snap(0f)
+            drift = 0f
             setShowing(false)
         }
 
         fun follow(up: Float, dx: Float) {
             if (ending) return
             if (!held) opacity.target = 1f
+            entry.target = 1f
+            turn.target = turnFor((up + dx) / density)
             // Follows closely at first, then with growing resistance.
             val maxLift = MAX_LIFT_DP * unit
             if (!sideways) lift.target = maxLift * (1f - exp(-up / (maxLift * 1.6f)))
@@ -188,7 +202,7 @@ class HomeHandle(
             when {
                 fired && direction != 0 -> shift.target = direction * width * 0.6f
                 fired -> lift.target += 24f * unit
-                else -> { lift.target = 0f; shift.target = 0f }
+                else -> { lift.target = 0f; shift.target = 0f; entry.target = 0f }
             }
             wake()
         }
@@ -206,14 +220,23 @@ class HomeHandle(
             var moving = false
             for (glide in glides) moving = glide.advance(factor) || moving
 
+            if (emblem?.turns == true && opacity.target > 0f) {
+                drift += elapsed * DRIFT_DEGREES_PER_SECOND / 1000f
+                moving = true
+            }
+
             val alpha = (opacity.value * look.opacity * 255).toInt().coerceIn(0, 255)
             val cx = width / 2f + shift.value
             val bottom = height - REST_MARGIN_DP * density - lift.value
-            val halfWidth = barWidth.value / 2f
-            val top = bottom - barHeight
-            val radius = barHeight / 2f
-            fill.alpha = alpha
-            canvas.drawRoundRect(cx - halfWidth, top, cx + halfWidth, bottom, radius, radius, fill)
+            if (emblem != null) {
+                drawEmblem(canvas, emblem, cx, bottom, alpha)
+            } else {
+                val halfWidth = barWidth.value / 2f
+                val top = bottom - barHeight
+                val radius = barHeight / 2f
+                fill.alpha = alpha
+                canvas.drawRoundRect(cx - halfWidth, top, cx + halfWidth, bottom, radius, radius, fill)
+            }
             if (moving) {
                 postInvalidateOnAnimation()
             } else {
@@ -221,10 +244,24 @@ class HomeHandle(
                 if (ending) post { if (ending) setShowing(false) }
             }
         }
+
+        private fun drawEmblem(canvas: Canvas, emblem: BottomEmblem, cx: Float, bottom: Float, alpha: Int) {
+            // Grows where the bar would widen.
+            val growth = barWidth.value / (REST_WIDTH_DP * unit)
+            val hidden = height + emblem.radius
+            val shown = emblem.centreY(height, bottom, lift.value, growth)
+            canvas.save()
+            canvas.translate(cx, hidden + (shown - hidden) * entry.value)
+            canvas.scale(growth, growth)
+            val raised = (lift.value / (MAX_LIFT_DP * unit)).coerceIn(0f, 1f)
+            emblem.draw(canvas, alpha, raised, turned = turn.value + drift)
+            canvas.restore()
+        }
     }
 
     private companion object {
         const val WINDOW_HEIGHT_DP = 150f
+        const val EMBLEM_WINDOW_HEIGHT_DP = 190f
         const val SHOW_AFTER_DP = 4f
         const val REST_WIDTH_DP = 108f
         const val HOLD_WIDTH_DP = 148f

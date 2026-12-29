@@ -23,7 +23,7 @@ class ExampleInstrumentedTest {
         val pkg = appContext.packageName
         assertTrue(
             "package should be com.ogesture or its debug variant, was $pkg",
-            pkg == "com.ogesture" || pkg == "com.ogesture.debug",
+            pkg == "com.ogesture.fork" || pkg == "com.ogesture.fork.debug",
         )
     }
 }

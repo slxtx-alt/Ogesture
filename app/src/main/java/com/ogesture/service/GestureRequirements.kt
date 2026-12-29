@@ -7,7 +7,7 @@ import com.ogesture.R
 
 /**
  * The two things edge gestures need in order to run at all. Every watcher asks this one
- * question — the in-app poller, the accessibility service's watchdog — so "can gestures run?"
+ * question — the in-app poller, the accessibility service — so "can gestures run?"
  * cannot drift between them, and a restore is gated on exactly the answer a disable is.
  *
  * There is no overlay permission to check: the gesture zones are accessibility-overlay

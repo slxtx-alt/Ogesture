@@ -13,9 +13,7 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.annotation.StringRes
 import androidx.compose.animation.animateColorAsState
-import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -29,8 +27,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.InlineTextContent
 import androidx.compose.foundation.text.appendInlineContent
 import androidx.compose.foundation.verticalScroll
@@ -38,8 +34,9 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Person
+import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Share
-import androidx.compose.material.icons.filled.Star
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.DropdownMenu
@@ -55,6 +52,7 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -67,10 +65,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.Path
-import androidx.compose.ui.graphics.StrokeCap
-import androidx.compose.ui.graphics.StrokeJoin
-import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalContext
@@ -89,17 +83,18 @@ import androidx.compose.ui.unit.DpOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.repeatOnLifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.viewmodel.compose.viewModel
-import com.ogesture.data.SettingsRepository
+import com.ogesture.data.GestureSettings
 import com.ogesture.service.EdgeGestureAccessibilityService
 import com.ogesture.service.GestureRequirements
 import com.ogesture.ui.AccessibilityConsentDialog
 import com.ogesture.ui.AccessibilityStatus
-import com.ogesture.ui.CompatEntryCard
 import com.ogesture.ui.CompatibilityScreen
-import com.ogesture.ui.CustomizeEntryCard
 import com.ogesture.ui.CustomizeScreen
+import com.ogesture.ui.EntryRow
+import com.ogesture.ui.GesturesCard
 import com.ogesture.ui.MainViewModel
 import com.ogesture.ui.PRIVACY_POLICY_URL
 import com.ogesture.ui.SetupCard
@@ -118,12 +113,8 @@ class MainActivity : ComponentActivity() {
                 var showCompat by rememberSaveable { mutableStateOf(false) }
                 var showCustomize by rememberSaveable { mutableStateOf(false) }
                 if (showCustomize) {
-                    val close = {
-                        showCustomize = false
-                        SettingsRepository.get(this).showZones.value = false
-                    }
-                    BackHandler(onBack = close)
-                    CustomizeScreen(onBack = close)
+                    BackHandler { showCustomize = false }
+                    CustomizeScreen(onBack = { showCustomize = false })
                 } else if (showCompat) {
                     BackHandler { showCompat = false }
                     CompatibilityScreen(onBack = { showCompat = false })
@@ -136,12 +127,6 @@ class MainActivity : ComponentActivity() {
             }
         }
     }
-
-    override fun onStop() {
-        super.onStop()
-        // The zone tint is a setup aid; it must not follow the user into other apps.
-        SettingsRepository.get(this).showZones.value = false
-    }
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -153,54 +138,50 @@ private fun MainScreen(
 ) {
     val context = LocalContext.current
     val masterEnabled by viewModel.masterEnabled.collectAsState()
+    val gestureSettings by viewModel.gestureSettings.collectAsState()
 
     var accessibilityStatus by remember { mutableStateOf(computeAccessibilityStatus(context)) }
     var batteryUnrestricted by remember { mutableStateOf(GestureRequirements.isBatteryUnrestricted(context)) }
     var showAccessibilityConsent by rememberSaveable { mutableStateOf(false) }
     var showMenu by remember { mutableStateOf(false) }
+    var confirmReset by rememberSaveable { mutableStateOf(false) }
 
     val lifecycleOwner = LocalLifecycleOwner.current
-    LaunchedEffect(lifecycleOwner) {
-        lifecycleOwner.lifecycle.addObserver(androidx.lifecycle.LifecycleEventObserver { _, event ->
-            if (event == Lifecycle.Event.ON_RESUME) {
-                accessibilityStatus = computeAccessibilityStatus(context)
-                batteryUnrestricted = GestureRequirements.isBatteryUnrestricted(context)
-            }
-        })
-    }
-
     // While the screen is visible, re-poll the requirements every 1 s. The accessibility
     // service can bind/unbind asynchronously (e.g. after the user toggles it in Settings, or
     // after an APK reinstall), and battery permission can be revoked from system Settings,
     // and there is no broadcast for either.
-    LaunchedEffect(Unit) {
-        var unhealthySeconds = 0
-        while (true) {
-            delay(1000)
-            batteryUnrestricted = GestureRequirements.isBatteryUnrestricted(context)
-            accessibilityStatus = computeAccessibilityStatus(context)
+    // Stops while it isn't: the activity stays around in the background, often for days.
+    LaunchedEffect(lifecycleOwner) {
+        lifecycleOwner.lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
+            var unhealthySeconds = 0
+            while (true) {
+                batteryUnrestricted = GestureRequirements.isBatteryUnrestricted(context)
+                accessibilityStatus = computeAccessibilityStatus(context)
+                delay(1000)
 
-            val missingReason = GestureRequirements.missingReason(context)
-            if (viewModel.masterEnabled.value) {
-                // Safety net: if gestures are on but can no longer run, turn the switch off
-                // and tell the user why. Requiring the failure to persist a few seconds
-                // avoids reacting to the brief unbound window right after an app update.
-                if (missingReason == null) {
-                    unhealthySeconds = 0
-                } else if (++unhealthySeconds >= DISABLE_AFTER_SECONDS) {
-                    unhealthySeconds = 0
-                    if (viewModel.disableForMissingRequirement()) {
-                        Toast.makeText(context, missingReason, Toast.LENGTH_LONG).show()
+                val missingReason = GestureRequirements.missingReason(context)
+                if (viewModel.masterEnabled.value) {
+                    // Safety net: if gestures are on but can no longer run, turn the switch off
+                    // and tell the user why. Requiring the failure to persist a few seconds
+                    // avoids reacting to the brief unbound window right after an app update.
+                    if (missingReason == null) {
+                        unhealthySeconds = 0
+                    } else if (++unhealthySeconds >= DISABLE_AFTER_SECONDS) {
+                        unhealthySeconds = 0
+                        if (viewModel.disableForMissingRequirement()) {
+                            Toast.makeText(context, missingReason, Toast.LENGTH_LONG).show()
+                        }
                     }
-                }
-            } else {
-                unhealthySeconds = 0
-                // The mirror image: what the app switched off, the app switches back on as
-                // soon as everything it needs is back. No debounce here — granting a
-                // permission is deliberate, and a manual toggle has already cancelled this.
-                if (missingReason == null && viewModel.restoreIfAutoDisabled()) {
-                    Toast.makeText(context, R.string.toast_gestures_on, Toast.LENGTH_LONG)
-                        .show()
+                } else {
+                    unhealthySeconds = 0
+                    // The mirror image: what the app switched off, the app switches back on as
+                    // soon as everything it needs is back. No debounce here — granting a
+                    // permission is deliberate, and a manual toggle has already cancelled this.
+                    if (missingReason == null && viewModel.restoreIfAutoDisabled()) {
+                        Toast.makeText(context, R.string.toast_gestures_on, Toast.LENGTH_LONG)
+                            .show()
+                    }
                 }
             }
         }
@@ -216,6 +197,23 @@ private fun MainScreen(
                 openAccessibilitySettings(context)
             },
             onDismiss = { showAccessibilityConsent = false },
+        )
+    }
+
+    if (confirmReset) {
+        AlertDialog(
+            onDismissRequest = { confirmReset = false },
+            title = { Text(stringResource(R.string.reset_title)) },
+            text = { Text(stringResource(R.string.reset_body)) },
+            confirmButton = {
+                TextButton(onClick = {
+                    confirmReset = false
+                    viewModel.updateGestureSettings { GestureSettings() }
+                }) { Text(stringResource(R.string.customize_reset)) }
+            },
+            dismissButton = {
+                TextButton(onClick = { confirmReset = false }) { Text(stringResource(R.string.reset_cancel)) }
+            },
         )
     }
 
@@ -256,10 +254,6 @@ private fun MainScreen(
                                 onDismissRequest = { showMenu = false },
                                 offset = DpOffset(x = -MENU_EDGE_INSET, y = 0.dp),
                             ) {
-                                OverflowItem(R.string.menu_rate, Icons.Filled.Star) {
-                                    showMenu = false
-                                    openUrl(context, PLAY_STORE_URL)
-                                }
                                 OverflowItem(R.string.menu_share, Icons.Filled.Share) {
                                     showMenu = false
                                     shareApp(context)
@@ -271,6 +265,10 @@ private fun MainScreen(
                                 OverflowItem(R.string.menu_github, ImageVector.vectorResource(R.drawable.ic_code)) {
                                     showMenu = false
                                     openUrl(context, GITHUB_URL)
+                                }
+                                OverflowItem(R.string.menu_reset, Icons.Filled.Refresh) {
+                                    showMenu = false
+                                    confirmReset = true
                                 }
                             }
                         }
@@ -299,30 +297,41 @@ private fun MainScreen(
                 onToggle = { viewModel.setMasterEnabled(it) },
             )
 
-            SectionHeader(stringResource(R.string.setup_title))
-            SetupCard(
-                accessibilityStatus = accessibilityStatus,
-                batteryUnrestricted = batteryUnrestricted,
-                // Play policy: the disclosure comes before every trip to Accessibility settings,
-                // including the post-update rebind, since that also re-enables the service.
-                onRequestAccessibility = { showAccessibilityConsent = true },
-                onRequestUnrestricted = {
-                    val intent = Intent(
-                        Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS,
-                        Uri.parse("package:${context.packageName}"),
-                    ).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                    context.startActivity(intent)
-                },
-            )
+            // Only while there is something to do; the card above says when all is well.
+            if (!accessibilityReady || !batteryUnrestricted) {
+                SectionHeader(stringResource(R.string.setup_title))
+                SetupCard(
+                    accessibilityStatus = accessibilityStatus,
+                    batteryUnrestricted = batteryUnrestricted,
+                    // Play policy: the disclosure comes before every trip to Accessibility settings,
+                    // including the post-update rebind, since that also re-enables the service.
+                    onRequestAccessibility = { showAccessibilityConsent = true },
+                    onRequestUnrestricted = {
+                        val intent = Intent(
+                            Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS,
+                            Uri.parse("package:${context.packageName}"),
+                        ).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                        context.startActivity(intent)
+                    },
+                )
+            }
 
             SectionHeader(stringResource(R.string.gestures_title))
-            GesturesCard()
+            GesturesCard(gestureSettings, viewModel::updateGestureSettings, viewModel::showZones)
 
-            SectionHeader(stringResource(R.string.customize_title))
-            CustomizeEntryCard(onClick = onOpenCustomize)
-
-            SectionHeader(stringResource(R.string.compat_title))
-            CompatEntryCard(onClick = onOpenCompat)
+            SectionHeader(stringResource(R.string.more_title))
+            Card(
+                shape = MaterialTheme.shapes.extraLarge,
+                colors = CardDefaults.cardColors(
+                    containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+                ),
+                elevation = CardDefaults.cardElevation(defaultElevation = 0.dp),
+            ) {
+                Column(modifier = Modifier.padding(vertical = 8.dp)) {
+                    EntryRow(R.string.customize_title, R.string.customize_entry_desc, onOpenCustomize)
+                    EntryRow(R.string.compat_title, R.string.compat_entry_desc, onOpenCompat)
+                }
+            }
 
             SectionHeader(stringResource(R.string.remember_title))
             RememberCard()
@@ -401,131 +410,6 @@ private fun MasterSwitchCard(
                 checked = enabled,
                 onCheckedChange = { onToggle(it) },
                 enabled = interactive,
-            )
-        }
-    }
-}
-
-@Composable
-private fun GesturesCard() {
-    Card(
-        shape = MaterialTheme.shapes.extraLarge,
-        colors = CardDefaults.cardColors(
-            containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
-        ),
-        elevation = CardDefaults.cardElevation(defaultElevation = 0.dp),
-    ) {
-        Column(modifier = Modifier.padding(vertical = 8.dp)) {
-            GestureRow(
-                label = stringResource(R.string.gesture_back_label),
-                description = stringResource(R.string.gesture_back_desc),
-            ) {
-                val color = MaterialTheme.colorScheme.onSecondaryContainer
-                Canvas(modifier = Modifier.size(14.dp)) {
-                    val stroke = 2.dp.toPx()
-                    val inset = stroke / 2
-                    val triangle = Path().apply {
-                        moveTo(size.width - inset, inset)
-                        lineTo(size.width - inset, size.height - inset)
-                        lineTo(inset, size.height / 2)
-                        close()
-                    }
-                    drawPath(
-                        path = triangle,
-                        color = color,
-                        style = Stroke(width = stroke, join = StrokeJoin.Round),
-                    )
-                }
-            }
-            GestureRow(
-                label = stringResource(R.string.gesture_home_label),
-                description = stringResource(R.string.gesture_home_desc),
-            ) {
-                Box(
-                    modifier = Modifier
-                        .size(15.dp)
-                        .border(
-                            width = 2.dp,
-                            color = MaterialTheme.colorScheme.onSecondaryContainer,
-                            shape = CircleShape,
-                        ),
-                )
-            }
-            GestureRow(
-                label = stringResource(R.string.gesture_recents_label),
-                description = stringResource(R.string.gesture_recents_desc),
-            ) {
-                Box(
-                    modifier = Modifier
-                        .size(14.dp)
-                        .border(
-                            width = 2.dp,
-                            color = MaterialTheme.colorScheme.onSecondaryContainer,
-                            shape = RoundedCornerShape(2.dp),
-                        ),
-                )
-            }
-            GestureRow(
-                label = stringResource(R.string.gesture_switch_label),
-                description = stringResource(R.string.gesture_switch_desc),
-            ) {
-                val color = MaterialTheme.colorScheme.onSecondaryContainer
-                Canvas(modifier = Modifier.size(width = 18.dp, height = 14.dp)) {
-                    val stroke = 2.dp.toPx()
-                    val inset = stroke / 2
-                    val head = 4.dp.toPx()
-                    val middle = size.height / 2
-                    val arrows = Path().apply {
-                        moveTo(inset, middle)
-                        lineTo(size.width - inset, middle)
-                        moveTo(inset + head, middle - head)
-                        lineTo(inset, middle)
-                        lineTo(inset + head, middle + head)
-                        moveTo(size.width - inset - head, middle - head)
-                        lineTo(size.width - inset, middle)
-                        lineTo(size.width - inset - head, middle + head)
-                    }
-                    drawPath(
-                        path = arrows,
-                        color = color,
-                        style = Stroke(width = stroke, cap = StrokeCap.Round, join = StrokeJoin.Round),
-                    )
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun GestureRow(
-    label: String,
-    description: String,
-    badge: @Composable () -> Unit,
-) {
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(horizontal = 16.dp, vertical = 10.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(16.dp),
-    ) {
-        Box(
-            modifier = Modifier
-                .size(40.dp)
-                .background(
-                    color = MaterialTheme.colorScheme.secondaryContainer,
-                    shape = CircleShape,
-                ),
-            contentAlignment = Alignment.Center,
-        ) {
-            badge()
-        }
-        Column {
-            Text(text = label, style = MaterialTheme.typography.titleSmall)
-            Text(
-                text = description,
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
         }
     }
@@ -669,7 +553,7 @@ private fun openUrl(context: Context, url: String) {
 private fun shareApp(context: Context) {
     val send = Intent(Intent.ACTION_SEND).apply {
         type = "text/plain"
-        putExtra(Intent.EXTRA_TEXT, context.getString(R.string.share_text, PLAY_STORE_URL))
+        putExtra(Intent.EXTRA_TEXT, context.getString(R.string.share_text, RELEASES_URL))
     }
     try {
         context.startActivity(
@@ -693,10 +577,10 @@ private val MENU_ICON_SIZE = 19.dp
 
 /** Seconds the gesture requirements must stay unmet before the switch is auto-disabled. */
 private const val DISABLE_AFTER_SECONDS = 3
-private const val PLAY_STORE_URL = "https://play.google.com/store/apps/details?id=com.ogesture"
 private const val SOCIAL_URL = "https://x.com/tanujnotes"
 private const val OLAUNCHER_PLAY_STORE_URL = "https://play.google.com/store/apps/details?id=app.olauncher"
-private const val GITHUB_URL = "https://github.com/tanujnotes/Ogesture"
+private const val GITHUB_URL = "https://github.com/slxtx-alt/Ogesture"
+private const val RELEASES_URL = "$GITHUB_URL/releases"
 
 private fun openAccessibilitySettings(context: Context) {
     val intent = Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)

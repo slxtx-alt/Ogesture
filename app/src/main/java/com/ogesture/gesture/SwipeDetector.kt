@@ -12,7 +12,8 @@ data class TouchSample(val x: Float, val y: Float, val timeMs: Long)
 class SwipeDetector(
     context: Context,
     private val direction: SwipeDirection,
-    private val onShortSwipe: () -> Unit,
+    /** With this and [onLongSwipe] both null, a swipe away from the edge counts as unused. */
+    private val onShortSwipe: (() -> Unit)?,
     private val onLongSwipe: (() -> Unit)? = null,
     minDistanceDp: Float = 24f,
     /**
@@ -128,6 +129,7 @@ class SwipeDetector(
                 val distance = swipeDistance(event)
                 feedback?.onProgress(distance, event.rawX, event.rawY)
                 if (trackSideways(event)) return true
+                if (onShortSwipe == null && onLongSwipe == null) return true
                 if (!thresholdCrossed) {
                     // The time limit and the angle check tell a swipe from a slow drag or a
                     // scroll along the edge. A touch that already armed once is settled as a
@@ -211,9 +213,9 @@ class SwipeDetector(
                 val didLong = longFired
                 cancelPending()
                 tracking = false
-                val fires = wasTracking && crossed && !didLong
+                val fires = wasTracking && crossed && !didLong && onShortSwipe != null
                 feedback?.onEnd(fires || didLong)
-                if (fires) onShortSwipe()
+                if (fires) onShortSwipe?.invoke()
                 if (!fires && !didLong && replayable && samples.isNotEmpty()) {
                     onUnusedTouch?.invoke(samples.toList())
                 }

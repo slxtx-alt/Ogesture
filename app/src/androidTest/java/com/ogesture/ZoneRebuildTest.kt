@@ -10,6 +10,7 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.ogesture.data.GestureAction
 import com.ogesture.data.SettingsRepository
+import com.ogesture.data.ZoneId
 import com.ogesture.service.EdgeOverlayController
 import com.ogesture.service.GestureDispatcher
 import kotlinx.coroutines.CoroutineScope
@@ -81,7 +82,7 @@ class ZoneRebuildTest {
         try {
             waitFor("the first zones") { windows.zones().size == 3 }
             val removed = windows.zones().first()
-            repo.showZones.value = true // Any settings change replaces the zones.
+            repo.shownZones.value = setOf(ZoneId.BOTTOM) // Any settings change replaces the zones.
             waitFor("the new zones") { windows.zones().size == 3 && removed !in windows.views }
 
             instrumentation.runOnMainSync {
@@ -96,7 +97,7 @@ class ZoneRebuildTest {
         } finally {
             instrumentation.runOnMainSync { controller.stop() }
             job.cancel()
-            repo.showZones.value = false
+            repo.shownZones.value = emptySet()
         }
     }
 }

@@ -1,46 +1,26 @@
-# Ogesture
+# Ogesture (fork)
 
-Some phone brands, like Xiaomi, don’t allow navigation gestures with third-party Android launchers. Ogesture adds those gestures back.
+Navigation gestures for phones that don't allow them with third-party launchers, like Xiaomi's. A modified fork of [Ogesture](https://github.com/tanujnotes/Ogesture) by Team Olauncher.
 
-**Gesture navigation for all.**
-
-**[Play Store](https://play.google.com/store/apps/details?id=com.ogesture)**
-
-**[APK release](https://github.com/tanujnotes/Ogesture/releases)**
-
-**[Demo video](https://youtu.be/3mwjV9Nu9EU)**
-
-## Gestures supported
+**[Download the APK](https://github.com/slxtx-alt/Ogesture/releases/latest)**
 
 | Gesture | Action |
 |---|---|
-| Swipe inward from the left or right edge | Back |
+| Swipe in from the left or right edge | Back |
 | Swipe up from the bottom edge | Home |
-| Swipe up from the bottom edge and hold | Recents |
-| Swipe right or left along the bottom edge | Previous app, or back again |
+| Swipe up and hold | Recents |
+| Swipe sideways along the bottom edge | Change apps |
 
-Changing apps works best with [Shizuku](https://shizuku.rikka.app) (optional): Ogesture then uses the same list as the Recents screen. Without it, only apps opened since Ogesture started are included.
+## What this fork adds
 
-Swipe distances, hold time, touch zones, animation and vibration can be adjusted under **Customize**.
+- Bottom gestures that also work while Android's own gesture bar is on
+- Changing apps by swiping along the bottom edge
+- A switch and settings for every gesture, plus colors, sizes, animation speed and vibration
 
-## How it works
+Android doesn't tell apps what was closed in Recents, so changing apps can reopen a closed one. If you allow [Shizuku](https://shizuku.rikka.app) (optional), closed apps are skipped.
 
-Ogesture draws thin, invisible overlays along the edges of the screen and performs the navigation actions when it detects a swipe. The overlays are accessibility-overlay windows owned by Ogesture's accessibility service, so they work even on secure system screens (such as Android Settings) and do not require the "Display over other apps" permission.
+## Setup
 
-It needs two permissions:
+Allow the **accessibility service**, which detects the swipes, and **unrestricted battery usage**, so the system doesn't stop it. The fork installs next to the original app, so keep only one of them turned on.
 
-1. **Accessibility service** — owns the edge overlays that detect swipes and performs the Back, Home, and Recents actions.
-2. **Unrestricted battery usage** — so the system doesn't kill the accessibility service in the background.
-
----
-
-### Privacy
-This app is free, open source, and collects no data. Everything runs locally on your device, and it does not have or need network permission.
-
-### License
-
-Licensed under the [GNU Affero General Public License v3.0](LICENSE).
-
----
-
-Built with ❤️ by [Team Olauncher](https://play.google.com/store/apps/details?id=app.olauncher).
+No ads, no tracking, no internet permission: [privacy policy](PRIVACY.md). Licensed under the [GNU AGPL v3.0](LICENSE).
